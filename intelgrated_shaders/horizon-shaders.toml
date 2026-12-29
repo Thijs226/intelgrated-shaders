@@ -1,7 +1,7 @@
 schema = 1
-id = "intellgraded_shadderers"
-name = "Intellgraded Shadderers"
-version = "1.0.0"
+id = "intelgrated_shaders"
+name = "Intelgrated Shaders"
+version = "1.0.1"
 api = "0.2"
 description = "Copper sunsets, cool forest shade and shimmering teal water for Intel integrated graphics."
 authors = ["Thijs226"]
@@ -49,6 +49,6 @@ step = 0.1
 
 [[pages]]
 id = "main"
-name = "Intellgraded"
+name = "Intelgrated"
 columns = 1
 items = ["sky_strength", "light_strength", "water_strength"]
