@@ -1,9 +1,9 @@
 schema = 1
 id = "intelgrated_shaders"
 name = "Intelgrated Shaders"
-version = "1.0.1"
+version = "1.1.0"
 api = "0.2"
-description = "Copper sunsets, cool forest shade and shimmering teal water for Intel integrated graphics."
+description = "Six presets for Intel integrated graphics, from a simple sky tint to rolling clouds, auroras and rippling water."
 authors = ["Thijs226"]
 license = "MIT"
 shared = ["sun.wgsl"]
@@ -12,10 +12,31 @@ shared = ["sun.wgsl"]
 file = "sky.wgsl"
 name = "Copper sky"
 scale = 0.25
+clouds = { option = "quality", values = [1, 2] }
 
 [material]
 file = "terrain.wgsl"
 name = "Terrain and water"
+
+[shadow]
+resolution = 1024
+distance = 48.0
+option = "cast_shadows"
+
+[[options]]
+id = "quality"
+name = "Preset"
+description = "Potato and Low save GPU time. Medium adds water glints. High to Ultra add waves, custom clouds and richer light."
+type = "choice"
+values = ["Potato", "Low", "Medium", "High", "Extra High", "Ultra"]
+default = "Medium"
+
+[[options]]
+id = "cast_shadows"
+name = "Sun and moon shadows"
+description = "Optional on every preset. Renders a 1024 px shadow map. Leave off for the highest frame rate."
+type = "bool"
+default = false
 
 [[options]]
 id = "sky_strength"
@@ -30,7 +51,7 @@ step = 0.1
 [[options]]
 id = "light_strength"
 name = "Light and shade"
-description = "Warm exposed blocks, cool shaded blocks and amber lamplight."
+description = "Terrain colour and lamplight strength. Potato keeps the original light."
 type = "float"
 default = 1.0
 min = 0.0
@@ -40,7 +61,7 @@ step = 0.1
 [[options]]
 id = "water_strength"
 name = "Water sheen"
-description = "Teal water, sunlight and moonlight on the surface. Set to zero to skip the sheen."
+description = "Low adds a teal tint. Medium and above add reflections of the sky and celestial light. Potato keeps vanilla water."
 type = "float"
 default = 1.0
 min = 0.0
@@ -51,4 +72,4 @@ step = 0.1
 id = "main"
 name = "Intelgrated"
 columns = 1
-items = ["sky_strength", "light_strength", "water_strength"]
+items = ["quality", "cast_shadows", "sky_strength", "light_strength", "water_strength"]

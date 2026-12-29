@@ -1,5 +1,34 @@
 # Intel graphics measurements
 
+## Version 1.1.0
+
+These are single short offscreen runs on Intel Graphics RPL-S with Vulkan and Mesa 26.3.2. Another Horizon client shared the GPU. Use these numbers to compare the presets in this test. They do not predict performance on other machines or measure a regression against 1.0.1.
+
+| Preset | Average FPS | Median GPU time | 95th percentile frame time |
+| --- | ---: | ---: | ---: |
+| Potato | 160.8 | 3.99 ms | 16.57 ms |
+| Low | 150.9 | 4.38 ms | 16.99 ms |
+| Medium | 137.4 | 4.70 ms | 17.60 ms |
+| High | 133.5 | 5.02 ms | 17.76 ms |
+| Extra High | 126.5 | 5.27 ms | 18.19 ms |
+| Ultra | 109.7 | 6.18 ms | 19.29 ms |
+
+[Measurements and frame counts](preset-measurements.csv)
+
+### Test conditions
+
+Horizon 26.4.1, client build `fbf1ec3`, shader API 0.2. Native 1280 × 720 with 8 chunks of render and LOD distance, simulation distance 5 and brightness 0.5. VSync, idle throttling during play, frame generation, dynamic resolution, HDR, MSAA, TAA, FXAA and ray tracing were off. Sun and moon shadows were off. Sliders stayed at their defaults.
+
+Horizon MCP opened a separate creative world with seed 5 in spectator mode. The test used `HORIZON_STILL=1` and `HORIZON_SHADER_PACK_TIMING=1`. The coast view used `tp @s -549.5 66 212.5 105 3`, clear weather and time 12250. After selecting each preset through General and closing the menus, the harness used `game_bench` for 3.5 seconds with the FPS setting at 260.
+
+### Release checks
+
+- The packaged 1.1.0 release produced six distinct captures at each of noon, sunset and night. Animation, rain, underwater views and a shadow cast by a pillar were also checked in-game.
+- The Horizon shader checker accepted all six presets with shadows both on and off. The pinned registry checker accepted the packaged file.
+- SHA-256 of `intelgrated_shaders-1.1.0.hshader` is `19ce6e2e91d30edd31ff8093100b5a5b1401058890526118d29099f8555028e9`.
+
+## Earlier release · 1.0.1
+
 Intelgrated Shaders 1.0.1 ran at **176–188 FPS** in three fixed scenes. These are short offscreen measurements on one machine. Windowed play, chunk generation and other Intel GPUs can give different results.
 
 | View | Pack off, FPS | First prototype, FPS | Release, FPS | Release median GPU time | Release 95th percentile frame time |
@@ -13,11 +42,11 @@ Intelgrated Shaders 1.0.1 ran at **176–188 FPS** in three fixed scenes. These 
 
 The earlier 1.0.0 build used the same WGSL under a different name. Its three fixed views ran at 169–181 FPS. Version 1.0.1 changed only the manifest inside the pack. Test results vary slightly between runs.
 
-## What changed
+### What changed
 
 The first prototype shaded the sky at full resolution and used general power functions to shape the highlights. The release computes the gradient at 320 × 180 for a 1280 × 720 frame and uses multiplication for the highlight curves. The sky stage dropped from 0.768 to 0.060 ms at sunset. Total median GPU time in that view went from 5.26 to 4.58 ms. These timings include other differences between builds and normal run-to-run variation. The sky timer covers the shader stage alone.
 
-## Reproduce the views
+### Reproduce the views
 
 Horizon 26.4.1, client build `fbf1ec3`, shader API 0.2. Linux, Intel(R) Graphics (RPL-S), Vulkan, Mesa 26.3.2. Native 1280 × 720, 8 chunks of render and LOD distance, simulation distance 5, brightness 0.5. VSync, idle throttling during play, frame generation, dynamic resolution, HDR, MSAA, TAA, FXAA, ray tracing and vignette were off. Clouds were on.
 
@@ -41,7 +70,7 @@ For the flight, stay at the coastal player position, unfreeze the world and rese
 | 6 | -592 | 80 | 209 | 148 | 30 |
 | 8 | -605 | 78 | 201 | 170 | 24 |
 
-## Release checks
+### Release checks
 
 The source directory and the packaged file produced byte-identical PNGs in the forest and on the coast at noon, sunset and night. Visual checks also covered rainfall, underwater terrain and a cave before and after placing torches. Horizon’s shader checker and the registry checker pinned at `ee172b7b26ebc080a62d0914363e5e3c4de68c84` both accepted the release.
 
