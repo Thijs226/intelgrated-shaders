@@ -86,7 +86,29 @@ fn wave_slope(xz: vec2<f32>) -> vec2<f32> {
     return tilt * (0.023 + frame.rain * 0.016);
 }
 
+// How far the point stored in the opaque depth buffer lies from the camera,
+// rebuilt from the frame's own matrices. The depth is reversed (1 near, 0
+// far and sky), which is the clip z the inverse projection expects.
+fn behind_distance(screen: vec2<f32>, depth: f32) -> f32 {
+    let ndc = vec3<f32>(screen.x * 2.0 - 1.0, 1.0 - screen.y * 2.0, depth);
+    let view = frame.projection_inverse * vec4<f32>(ndc, 1.0);
+    let world = frame.view_inverse * vec4<f32>(view.xyz / view.w, 0.0);
+    return length(world.xyz);
+}
+
 fn surface_water(input: MaterialInput, base: vec3<f32>, sky: f32, daylight: f32, sun: f32) -> vec3<f32> {
+    // Depth-based body colour on High and up: one read of the depth the
+    // engine already keeps behind translucent terrain. Shallow water stays
+    // bright and teal over its bed; deep water absorbs toward dark blue.
+    // The curve saturates, so a sky pixel behind a shoreline (depth 0, the
+    // far plane) can only reach the deep stop, never anything stranger.
+    var body = base;
+    if (quality >= HIGH) {
+        let behind = textureLoad(opaque_depth, vec2<i32>(input.screen * frame.resolution), 0);
+        let column = clamp(behind_distance(input.screen, behind) - length(input.position), 0.0, 20.0);
+        let deep = 1.0 - exp(-column * 0.16);
+        body = mix(base * vec3<f32>(1.06, 1.10, 1.02), base * vec3<f32>(0.36, 0.62, 0.95), deep);
+    }
     let ray = normalize(input.position);
     var reflected_ray = ray * vec3<f32>(1.0, -1.0, 1.0);
     var edge = saturate(1.0 + ray.y);
@@ -104,17 +126,26 @@ fn surface_water(input: MaterialInput, base: vec3<f32>, sky: f32, daylight: f32,
         sparkle += 1.25 * fourth(saturate(1.0 - 240.0 * (1.0 - abs(sun_dot)))) * ripple;
     }
     let solar = mix(vec3<f32>(1.0, 0.97, 0.83), vec3<f32>(1.0, 0.46, 0.11), sun);
-    let lunar = vec3<f32>(0.035, 0.066, 0.115) * (1.0 - day());
+    let lunar = vec3<f32>(0.035, 0.066, 0.115) * (1.0 - day()) * moonlight();
     let light = select(lunar, solar * day(), sun_dot > 0.0);
-    let water = base * vec3<f32>(0.65, 1.65, 0.82) + vec3<f32>(0.0, 0.052, 0.025) * daylight;
+    let water = body * vec3<f32>(0.65, 1.65, 0.82) + vec3<f32>(0.0, 0.052, 0.025) * daylight;
     var reflected = mix(frame.sky_color, vec3<f32>(0.98, 0.34, 0.14), sun * 0.75);
     if (quality >= HIGH) {
         let toward = saturate(0.5 + sun_dot * 0.5);
         reflected = mix(reflected, vec3<f32>(0.92, 0.28, 0.092), sun * toward * 0.5);
-        reflected += vec3<f32>(0.016, 0.031, 0.068) * (1.0 - day());
+        reflected += vec3<f32>(0.016, 0.031, 0.068) * (1.0 - day()) * moonlight();
     }
-    return mix(water, reflected, 0.46 * fourth(edge) * sky) +
-           sparkle * light * sky * (1.0 - frame.rain);
+    var rgb = mix(water, reflected, 0.46 * fourth(edge) * sky) +
+              sparkle * light * sky * (1.0 - frame.rain);
+    if (quality >= HIGH) {
+        // A tight silver path under the moon, broken up by the same ripple
+        // that breaks the sun's glints, and scaled by the moon's phase.
+        let moon_dot = dot(reflected_ray, frame.moon_direction);
+        let path = fourth(saturate(1.0 - 90.0 * (1.0 - abs(moon_dot))));
+        rgb += vec3<f32>(0.30, 0.38, 0.52) * path * ripple * sky *
+               (1.0 - day()) * moonlight() * (1.0 - frame.rain);
+    }
+    return rgb;
 }
 
 fn rainfall(input: MaterialInput, rgb: vec3<f32>, sky: f32) -> vec3<f32> {
@@ -163,7 +194,14 @@ fn material(input: MaterialInput) -> Surface {
             shift += lamp * vec3<f32>(0.18, 0.045, 0.0);
         }
         shift += (sunlit - 0.40) * vec3<f32>(0.36, 0.25, 0.08) * daylight * sun_weight;
-        shift += (1.0 - day()) * sky * vec3<f32>(-0.05, 0.01, 0.13);
+        // Twilight split tone, riding the same weight: while the sun is low
+        // (sun, the copper factor, peaks then), faces turned away from it
+        // cool toward blue as the lit ones warm — the dawn and dusk split.
+        // Copper is 0 by noon and after dark, so it cannot leak into either.
+        shift += sun * sky * (0.40 - sunlit) * vec3<f32>(-0.11, -0.015, 0.17) * daylight * sun_weight;
+        // The night fill follows the moon: strong under a full moon, a
+        // whisper at new moon, when the dark should stay dark.
+        shift += (1.0 - day()) * sky * moonlight() * vec3<f32>(-0.05, 0.01, 0.13);
         rgb *= max(vec3<f32>(0.0), vec3<f32>(1.0) + shift * light_strength);
     }
 
@@ -197,10 +235,19 @@ fn material(input: MaterialInput) -> Surface {
     if (cast_shadows) {
         rgb *= vec3<f32>(1.0) - shadow_shade(input) * sky * (1.0 - lamp);
     }
-    if (quality >= EXTRA_HIGH && frame.eye_in == 0u) {
+    if (quality >= HIGH && frame.eye_in == 0u) {
+        // Distance mist that tracks the sky itself: mostly the frame's own
+        // fog and sky colours (so rain grey and nightfall come along for
+        // free), warmed toward copper only while the sun is low. High gets
+        // half strength; Extra High and up the full breath.
+        var mist_weight = 0.5;
+        if (quality >= EXTRA_HIGH) {
+            mist_weight = 1.0;
+        }
         let far = smoothstep(16.0, 112.0, length(input.position));
-        let mist = mix(frame.fog_color, vec3<f32>(0.85, 0.33, 0.15), sun * 0.62);
-        rgb = mix(rgb, mist, far * sky * (0.057 + 0.065 * sun) * day());
+        var mist = mix(frame.fog_color, frame.sky_color, 0.38);
+        mist = mix(mist, vec3<f32>(0.85, 0.33, 0.15), sun * 0.55);
+        rgb = mix(rgb, mist, far * sky * (0.057 + 0.065 * sun) * day() * mist_weight);
     }
     return Surface(vec4<f32>(rgb, input.albedo.a));
 }

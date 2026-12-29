@@ -21,6 +21,15 @@ fn fourth(x: f32) -> f32 {
     return xx * xx;
 }
 
+// How bright the moon is tonight: 1 at full moon, 0.08 at new. Naming
+// frame.moon_phase is what makes the field exist (see the API reference).
+// Phase runs 0 full to 4 new and back to 7 waxing gibbous.
+fn moonlight() -> f32 {
+    let p = f32(frame.moon_phase);
+    let d = min(p, 8.0 - p);
+    return 1.0 - 0.23 * d;
+}
+
 // Bilinear value noise with a smooth cubic interpolant.
 // No noise textures, dependent reads or loops.
 fn hash2(p: vec2<f32>) -> f32 {

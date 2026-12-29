@@ -59,23 +59,52 @@ fn sky(input: SkyInput) -> vec4<f32> {
     let blue = input.color.rgb * (vec3<f32>(1.0) -
         vec3<f32>(0.62, 0.34, 0.08) * height * day() * clear);
     if (quality == POTATO) {
-        let tint = blue + vec3<f32>(0.16, 0.041, 0.0) * warm * (1.0 - height);
+        // Two stops even here: the zenith sits a touch deeper than the
+        // horizon, so the gradient reads as a dome, not a wash.
+        let dome = blue * (1.0 - 0.10 * height * day() * clear);
+        let tint = dome + vec3<f32>(0.16, 0.041, 0.0) * warm * (1.0 - height);
         return vec4<f32>(mix(input.color.rgb, tint, sky_strength), input.color.a);
     }
 
     let forward = saturate(dot(v, frame.sun_direction));
-    let band = 1.0 - smoothstep(0.015, 0.46, abs(v.y));
+    // Twilight pools around the sun's side of the sky. The azimuth factor is
+    // 1 looking at the sun's horizon point, 0 opposite it, and washes out
+    // overhead, where the band is gone anyway.
+    let sun_side = saturate(0.5 + 0.5 * dot(normalize(v.xz + vec2<f32>(0.0001)),
+                                            normalize(frame.sun_direction.xz + vec2<f32>(0.0001))));
+    let band = (1.0 - smoothstep(0.015, 0.46, abs(v.y))) * mix(0.52, 1.0, sun_side);
     let haze = mix(vec3<f32>(0.41, 0.18, 0.39), vec3<f32>(1.0, 0.29, 0.075), forward);
     let twilight = mix(blue * vec3<f32>(0.76, 0.50, 0.94), haze, band * 0.66);
     let night = (1.0 - day()) * clear;
-    var rgb = mix(blue, twilight, warm) + vec3<f32>(0.004, 0.007, 0.021) * night * (1.0 - 0.75 * height);
+    var rgb = mix(blue, twilight, warm);
+    // A violet shoulder rides above the warm band while the sun is low: the
+    // band itself stays copper, its upper edge cools through purple.
+    let shoulder = smoothstep(0.10, 0.52, v.y) * (1.0 - smoothstep(0.52, 0.95, v.y));
+    rgb += vec3<f32>(0.135, 0.045, 0.22) * shoulder * warm * (0.35 + 0.65 * sun_side);
+    // After dark the zenith deepens toward black-blue so the stars the game
+    // draws over this stage sit in a dark sky; the horizon keeps its glow.
+    let zenith = smoothstep(0.05, 0.75, v.y);
+    rgb *= 1.0 - 0.38 * night * zenith;
+    rgb += vec3<f32>(0.004, 0.007, 0.021) * night * (1.0 - 0.75 * height);
     if (quality >= MEDIUM) {
-        let glow = fourth(saturate(5.0 * forward - 4.0));
-        let moon = fourth(saturate(7.0 * dot(v, frame.moon_direction) - 6.0));
-        rgb += glow * warm * vec3<f32>(0.74, 0.34, 0.09) + moon * night * vec3<f32>(0.026, 0.061, 0.14);
+        // Sun glow in two lobes: a wide halo and a tight core, the core being
+        // what reads as light around the disc the game draws over the sky.
+        // The warm lobes fade with copper(); a faint white halo stays at noon.
+        let halo = fourth(saturate(3.2 * forward - 2.2));
+        let core = fourth(saturate(9.0 * forward - 8.0));
+        rgb += (halo * 0.55 + core * 0.85) * warm * vec3<f32>(0.74, 0.34, 0.09);
+        rgb += halo * day() * clear * vec3<f32>(0.045, 0.042, 0.036);
+        // The moon gets the same two lobes in silver-blue, scaled by tonight's
+        // phase: a new moon leaves almost no halo at all.
+        let moon_d = saturate(dot(v, frame.moon_direction));
+        let moon_halo = fourth(saturate(6.0 * moon_d - 5.0));
+        let moon_core = fourth(saturate(14.0 * moon_d - 13.0));
+        rgb += (moon_halo * 0.7 + moon_core * 1.3) * moonlight() * night *
+               vec3<f32>(0.030, 0.066, 0.145);
     }
     if (quality == ULTRA && night > 0.0 && v.y > 0.1) {
-        rgb += curtain(v) * night * night;
+        // A bright moon washes the aurora out, as it does in life.
+        rgb += curtain(v) * night * night * (1.0 - 0.45 * moonlight());
     }
     if (quality >= HIGH && v.y > 0.085) {
         rgb = cloud_layer(v, rgb, warm, forward);

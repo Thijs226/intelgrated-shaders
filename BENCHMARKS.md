@@ -1,5 +1,13 @@
 # Intel graphics measurements
 
+## Version 1.3.0
+
+Not yet measured. Version 1.3.0 is a polish pass over 1.2.0's look: dawn and dusk skies pool their colour around the sun's side of the horizon and gain a violet shoulder, the night zenith deepens, the sun and moon get two-lobe glows, the moon's halo, its path on water and the night fill on terrain follow the moon's phase, twilight splits terrain warm and cool, water takes its colour from its depth, distance mist starts at High and now tracks the frame's sky and fog colours, and the aurora dims under a full moon. No new passes, textures or options; the sky still runs at quarter resolution.
+
+Static cost, from Horizon's own checker (`horizon-shader check`, default preset): the sky stage grew from 647 to 767 expressions with still 0 texture reads, and the material stage from 1493 to 1650 expressions with 12 to 13 texture reads. The single added read is the engine's opaque depth, sampled once per water fragment at High and above for the depth-based colour; everything else is arithmetic, most of it behind preset gates (the twilight split tone starts at Medium, the water depth and moon path and the mist at High). These counts say where the work sits, not what it costs on a GPU: no 1.3.0 frame times are claimed here, and the 1.2.0 warning below — expect a small regression until the same test is rerun — still stands.
+
+Release checks so far: Horizon's shader checker accepted all six presets with shadows on and off, and the packaged file passed `cargo horizon-mod check`. In-game captures and the Intel GPU test are still to run. SHA-256 of `intelgrated_shaders-1.3.0.hshader` is `7220f007ae42fd5556c746e3042f3d9b7652f7508be91b6d4824d8ec58445d3b`.
+
 ## Version 1.2.0
 
 Not yet measured. Version 1.2.0 reworks the cloud layer (chunkier shapes, shaded cores, a second higher sheet on Extra High and Ultra), adds a moonlit fill and a Medium-strength sun response on terrain, softens shadows with more filter taps on High and up, adds coloured shadows through water, glass and ice on Extra High and up, and makes the shadow map's resolution and entity casting player choices. The extra cost lands in the quarter-resolution sky stage and, only while shadows are on, in shadow sampling; expect a small regression against the 1.1.0 figures below until the same test is rerun. No 1.2.0 numbers are claimed here.

@@ -1,9 +1,9 @@
 schema = 1
 id = "intelgrated_shaders"
 name = "Intelgrated Shaders"
-version = "1.2.0"
+version = "1.3.0"
 api = "0.2"
-description = "Six presets for Intel integrated graphics, from a simple sky tint to layered clouds, auroras and rippling water."
+description = "Six presets for Intel integrated graphics, from a simple sky tint to layered clouds, auroras and rippling water, with dawn and dusk skies, phase-lit moons and depth-coloured water."
 authors = ["Thijs226"]
 license = "MIT"
 shared = ["sun.wgsl"]
