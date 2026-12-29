@@ -10,7 +10,7 @@ The name blends *Intel* and *integrated*. This is an independent community proje
 
 ## Install or update
 
-1. Download `intelgrated_shaders-1.1.0.hshader`. Leave the file compressed.
+1. Download `intelgrated_shaders-1.2.0.hshader`. Leave the file compressed.
 2. In Horizon, open **Options → Video Settings → Shaders → Shader Packs → Open Pack Folder**.
 3. Put the file in that folder. When updating, move the older Intelgrated file out of the folder so that only one copy remains.
 4. Select **Intelgrated Shaders**. Under its settings, open **General → Preset**, choose a quality level and select **Apply** or **Done**.
@@ -24,11 +24,11 @@ Requires Horizon shader API 0.2. Tested on Horizon 26.4.1. Settings apply to the
 | **Potato** | Cloudless gradient and warm horizon. Original terrain light and water. |
 | **Low** | Horizon’s clouds, cool forest shade, amber lamps and a teal water tint. |
 | **Medium** | Stronger terrain colours, a sunset halo, moon glow and glints on water. |
-| **High** | Moving cloud cover replaces the original clouds. Waves bend the glints, rain adds a wet sheen and faces respond to the sun. |
-| **Extra High** | Finer ripples and cloud edges, distant mist and moving bands of sunlight on submerged blocks. |
-| **Ultra** | High wisps, moving cloud shade on terrain and ribbons of green and violet light on clear nights. |
+| **High** | Moving cloud cover replaces the original clouds: chunky flat-sided slabs with shaded undersides and bright sunlit rims. Waves bend the glints, rain adds a wet sheen and faces respond to the sun. |
+| **Extra High** | A second, higher cloud sheet drifts over the first for depth, cloud shade falls on the terrain, and finer ripples, distant mist and moving bands of sunlight appear on submerged blocks. |
+| **Ultra** | High wisps, stronger moving cloud shade on terrain and ribbons of green and violet light on clear nights. |
 
-**Sun and moon shadows** is a separate switch on every preset, off by default. It draws a 1024 × 1024 shadow map with a 48-block half-width. Extra High and Ultra use five filtered samples to soften the edges. Leave this switch off for the lowest GPU cost.
+**Sun and moon shadows** is a separate switch on every preset, off by default. It draws a shadow map with a 48-block half-width; **Shadow resolution** sets its size (512, 1024 or 2048, default 1024). High adds filtered samples to soften the edges, Extra High and Ultra add more and let light through water, glass and ice keep that surface's colour instead of going grey, and the filter widens slightly with distance so far shadows soften rather than shimmer. **Mob shadows** lets mobs and other entities cast into the map too; off, they keep their round vanilla shadows. Leave these switches off for the lowest GPU cost.
 
 The **Sky colours**, **Light and shade** and **Water sheen** controls start at 1. Potato keeps the original terrain and water regardless of those last two sliders. On other presets, zero Water sheen skips the water effects. Water picks up sky and celestial light only. It does not mirror buildings or trees.
 
@@ -44,7 +44,7 @@ With [Horizon's shader tools](https://github.com/horizon-rust/horizon/blob/main/
 horizon-shader check intelgrated_shaders
 python3 tools/check_presets.py
 horizon-shader pack intelgrated_shaders
-cargo horizon-mod check intelgrated_shaders-1.1.0.hshader
+cargo horizon-mod check intelgrated_shaders-1.2.0.hshader
 ```
 
 The `intelgrated_shaders` directory contains the complete pack source. The icon, benchmark results and test scripts stay outside the release file.

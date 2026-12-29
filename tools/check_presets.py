@@ -19,6 +19,14 @@ def check_variants():
         raise ValueError("Keep the preset indices stable and use Medium as the default")
     if opts["cast_shadows"]["default"] or manifest["shadow"]["option"] != "cast_shadows":
         raise ValueError("The shadow pass must be opt-in")
+    shadow = manifest["shadow"]
+    if shadow.get("resolution_option") != "shadow_resolution":
+        raise ValueError("The shadow map size must stay a player choice")
+    if tuple(opts["shadow_resolution"]["values"]) != ("512", "1024", "2048") \
+            or opts["shadow_resolution"]["default"] != "1024":
+        raise ValueError("Keep 1024 the default shadow resolution")
+    if shadow.get("entities_option") != "entity_shadows" or opts["entity_shadows"]["default"]:
+        raise ValueError("Entity shadows must stay opt-in")
     if manifest["sky"]["clouds"] != {"option": "quality", "values": [1, 2]}:
         raise ValueError("Only Low and Medium use the game's cloud layer")
     common = (PACK / "sun.wgsl").read_text(encoding="utf-8")

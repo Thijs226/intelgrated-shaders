@@ -1,5 +1,11 @@
 # Intel graphics measurements
 
+## Version 1.2.0
+
+Not yet measured. Version 1.2.0 reworks the cloud layer (chunkier shapes, shaded cores, a second higher sheet on Extra High and Ultra), adds a moonlit fill and a Medium-strength sun response on terrain, softens shadows with more filter taps on High and up, adds coloured shadows through water, glass and ice on Extra High and up, and makes the shadow map's resolution and entity casting player choices. The extra cost lands in the quarter-resolution sky stage and, only while shadows are on, in shadow sampling; expect a small regression against the 1.1.0 figures below until the same test is rerun. No 1.2.0 numbers are claimed here.
+
+Release checks so far: Horizon's shader checker accepted all six presets with shadows on and off, and the packaged file passed `cargo horizon-mod check`. In-game captures and the Intel GPU test are still to run. SHA-256 of `intelgrated_shaders-1.2.0.hshader` is `ca1849a21b29486873b831d1bc44c3ec6c35140127ab759b95a28c04a0caa03f`.
+
 ## Version 1.1.0
 
 These are single short offscreen runs on Intel Graphics RPL-S with Vulkan and Mesa 26.3.2. Another Horizon client shared the GPU. Use these numbers to compare the presets in this test. They do not predict performance on other machines or measure a regression against 1.0.1.

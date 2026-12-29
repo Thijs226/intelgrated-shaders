@@ -16,11 +16,16 @@ fn cloud_layer(v: vec3<f32>, base: vec3<f32>, warm: f32, forward: f32) -> vec3<f
     let p = wind_at(frame.camera_position.xz + v.xz * (plane / max(v.y, 0.085)));
     let density = clouds_at(p);
     let cover = smoothstep(0.52, 0.61, density);
-    let rim = 1.0 - smoothstep(0.52, 0.73, density);
-    let light = day() * (1.0 - 0.76 * frame.rain);
-    let silver = mix(vec3<f32>(0.50, 0.60, 0.75), vec3<f32>(0.92, 0.92, 0.92), rim);
-    let peach = mix(vec3<f32>(0.33, 0.17, 0.31), vec3<f32>(0.87, 0.39, 0.28), rim);
+    // The dense middle of a cloud is its shaded underside; the thin rim is
+    // where light gets through, so rims stay bright and take the sun's colour.
+    let core = smoothstep(0.60, 0.86, density);
+    let light = day() * (1.0 - 0.76 * frame.rain) * (1.0 - 0.38 * frame.thunder);
+    let silver = mix(vec3<f32>(1.02, 1.03, 1.04), vec3<f32>(0.46, 0.52, 0.66), core);
+    let peach = mix(vec3<f32>(0.98, 0.44, 0.26), vec3<f32>(0.36, 0.19, 0.33), core);
     var cloud = mix(silver, peach, warm) * light + vec3<f32>(0.009, 0.014, 0.032);
+    // Forward scatter: a bright lining on the thin parts facing the sun.
+    cloud += mix(vec3<f32>(0.85, 0.88, 0.95), vec3<f32>(1.0, 0.47, 0.20), warm) *
+             light * fourth(forward) * (1.0 - core) * 0.55;
     if (quality >= EXTRA_HIGH) {
         let toward_light = noise2(p + 0.22 * frame.sun_direction.xz);
         let edge = saturate((density - toward_light) * 4.0);
@@ -33,7 +38,17 @@ fn cloud_layer(v: vec3<f32>, base: vec3<f32>, warm: f32, forward: f32) -> vec3<f
         sky_rgb += vec3<f32>(0.14, 0.12, 0.11) * light * smoothstep(0.40, 0.93, wisp) * altitude;
     }
     let opacity = altitude * (0.82 - 0.33 * fourth(forward));
-    return mix(sky_rgb, cloud, cover * opacity);
+    var rgb = mix(sky_rgb, cloud, cover * opacity);
+    if (quality >= EXTRA_HIGH) {
+        // A second, higher and thinner sheet drifting on its own wind, palest
+        // where the main layer is already solid: the two read as depth.
+        let sheet = smoothstep(0.58, 0.78, clouds_high_at(p)) * altitude *
+                    0.34 * (1.0 - cover * 0.55);
+        let sheet_rgb = mix(silver, peach, warm) * light * 1.04 +
+                        vec3<f32>(0.009, 0.014, 0.032);
+        rgb = mix(rgb, sheet_rgb, sheet);
+    }
+    return rgb;
 }
 
 fn sky(input: SkyInput) -> vec4<f32> {

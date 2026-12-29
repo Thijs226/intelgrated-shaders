@@ -2,35 +2,78 @@ override light_strength: f32 = 1.0;
 override water_strength: f32 = 1.0;
 override cast_shadows: bool = false;
 
-// Keep the low presets free of a shadow pass unless the player opts in.
-// Bias away from the face and fade before the map's edges enter view.
-fn shadow_amount(input: MaterialInput) -> f32 {
-    if (!cast_shadows || frame.has_shadow == 0u) {
-        return 0.0;
-    }
-    let distance = length(input.position);
-    let fade = 1.0 - smoothstep(0.66, 0.96, distance / frame.shadow_distance);
-    let lambert = saturate(dot(input.normal, frame.light_direction));
-    if (fade <= 0.0 || lambert <= 0.0) {
-        return 0.0;
-    }
-    let bias = (frame.shadow_center_texel * 1.8 + distance * 0.0025) * (1.4 - lambert * 0.65);
-    let pos = shadow_position(input.position + bias * input.normal + 0.022 * frame.light_direction);
-    if (any(pos.xy <= vec2<f32>(0.0)) || any(pos.xy >= vec2<f32>(1.0))) {
-        return 0.0;
-    }
+// Filtered shadow lookup. Potato to Medium read the centre texel only (the
+// comparison sampler already filters 2x2); higher presets add taps whose
+// radius grows a little with distance, so far shadows soften instead of
+// shimmering while near ones stay crisp.
+fn shadow_lit(pos: vec3<f32>, dist: f32) -> f32 {
     var lit = textureSampleCompareLevel(shadow_map, shadow_sampler, pos.xy, pos.z);
-    if (quality >= EXTRA_HIGH) {
-        let d = vec2<f32>(0.87, 0.45) / frame.shadow_resolution;
+    if (quality >= HIGH) {
+        var r = 0.85;
+        if (quality >= EXTRA_HIGH) {
+            r = 1.05;
+        }
+        if (quality == ULTRA) {
+            r = 1.3;
+        }
+        let o = r * (1.0 + min(dist, 96.0) * 0.010) / frame.shadow_resolution;
+        let d = vec2<f32>(o, o * 0.53);
         let e = vec2<f32>(d.y, -d.x);
         lit += textureSampleCompareLevel(shadow_map, shadow_sampler, pos.xy + d, pos.z);
         lit += textureSampleCompareLevel(shadow_map, shadow_sampler, pos.xy - d, pos.z);
         lit += textureSampleCompareLevel(shadow_map, shadow_sampler, pos.xy + e, pos.z);
         lit += textureSampleCompareLevel(shadow_map, shadow_sampler, pos.xy - e, pos.z);
-        lit *= 0.2;
+        var taps = 5.0;
+        if (quality >= EXTRA_HIGH) {
+            let g = vec2<f32>(o * 1.31, o * 0.37);
+            let h = vec2<f32>(g.y, -g.x);
+            lit += textureSampleCompareLevel(shadow_map, shadow_sampler, pos.xy + g, pos.z);
+            lit += textureSampleCompareLevel(shadow_map, shadow_sampler, pos.xy - g, pos.z);
+            lit += textureSampleCompareLevel(shadow_map, shadow_sampler, pos.xy + h, pos.z);
+            lit += textureSampleCompareLevel(shadow_map, shadow_sampler, pos.xy - h, pos.z);
+            taps = 9.0;
+        }
+        lit /= taps;
     }
-    return fade * (1.0 - lit) * smoothstep(0.0, 0.24, lambert) *
-           smoothstep(0.04, 0.24, frame.light_direction.y) * (1.0 - frame.rain);
+    return lit;
+}
+
+// Keep the low presets free of a shadow pass unless the player opts in.
+// Bias away from the face and fade before the map's edges enter view.
+// Returns the light removed, as a colour: grey under solid shade, and on
+// Extra High and up the tint of the water, glass or ice the light crossed.
+fn shadow_shade(input: MaterialInput) -> vec3<f32> {
+    if (!cast_shadows || frame.has_shadow == 0u) {
+        return vec3<f32>(0.0);
+    }
+    let distance = length(input.position);
+    let fade = 1.0 - smoothstep(0.66, 0.96, distance / frame.shadow_distance);
+    let lambert = saturate(dot(input.normal, frame.light_direction));
+    if (fade <= 0.0 || lambert <= 0.0) {
+        return vec3<f32>(0.0);
+    }
+    let bias = (frame.shadow_center_texel * 1.8 + distance * 0.0025) * (1.4 - lambert * 0.65);
+    let pos = shadow_position(input.position + bias * input.normal + 0.022 * frame.light_direction);
+    if (any(pos.xy <= vec2<f32>(0.0)) || any(pos.xy >= vec2<f32>(1.0))) {
+        return vec3<f32>(0.0);
+    }
+    let lit = shadow_lit(pos, distance);
+    var total = lit;
+    var tint = vec3<f32>(0.52, 0.45, 0.31);
+    if (quality >= EXTRA_HIGH) {
+        let lit_t = textureSampleCompareLevel(shadow_map_translucent, shadow_sampler, pos.xy, pos.z);
+        total = min(lit, lit_t);
+        if (lit_t < lit - 0.001) {
+            let dims = vec2<i32>(textureDimensions(shadow_color));
+            let texel = clamp(vec2<i32>(pos.xy * vec2<f32>(dims)), vec2<i32>(0), dims - 1);
+            let c = textureLoad(shadow_color, texel, 0);
+            let share = saturate((lit - lit_t) / max(1.0 - lit_t, 0.001));
+            tint = mix(tint, (vec3<f32>(1.0) - c.rgb) * (0.35 + 0.65 * c.a), share);
+        }
+    }
+    let gates = fade * smoothstep(0.0, 0.24, lambert) *
+                smoothstep(0.04, 0.24, frame.light_direction.y) * (1.0 - frame.rain);
+    return tint * gates * (1.0 - total);
 }
 
 fn wave_slope(xz: vec2<f32>) -> vec2<f32> {
@@ -107,11 +150,20 @@ fn material(input: MaterialInput) -> Surface {
         if (quality == LOW) {
             shift *= 0.63;
         }
+        // Faces turned to the sun warm up (a whisper of it from Medium, full
+        // strength from High). At night a cool moonlit fill on sky-lit faces
+        // takes over, so ground under the moon never goes flat.
+        let sunlit = saturate(dot(input.normal, frame.sun_direction));
+        var sun_weight = 0.0;
+        if (quality >= MEDIUM) {
+            sun_weight = 0.55;
+        }
         if (quality >= HIGH) {
-            let sunlit = saturate(dot(input.normal, frame.sun_direction));
-            shift += (sunlit - 0.40) * vec3<f32>(0.36, 0.25, 0.08) * daylight;
+            sun_weight = 1.0;
             shift += lamp * vec3<f32>(0.18, 0.045, 0.0);
         }
+        shift += (sunlit - 0.40) * vec3<f32>(0.36, 0.25, 0.08) * daylight * sun_weight;
+        shift += (1.0 - day()) * sky * vec3<f32>(-0.05, 0.01, 0.13);
         rgb *= max(vec3<f32>(0.0), vec3<f32>(1.0) + shift * light_strength);
     }
 
@@ -131,17 +183,19 @@ fn material(input: MaterialInput) -> Surface {
             rgb += original * vec3<f32>(0.60, 1.9, 1.6) * caustic * daylight;
         }
     }
-    if (quality == ULTRA && daylight > 0.06 && frame.sun_direction.y > 0.12) {
+    if (quality >= EXTRA_HIGH && daylight > 0.06 && frame.sun_direction.y > 0.12) {
         let world = input.position + frame.camera_position;
         let offset = max(0.0, 192.0 - world.y) / frame.sun_direction.y;
         // Sample only the broadest cloud layer per terrain fragment.
         let density = noise2(wind_at(world.xz + frame.sun_direction.xz * offset));
-        let opacity = smoothstep(0.46, 0.82, density) * smoothstep(0.12, 0.32, frame.sun_direction.y);
+        var opacity = smoothstep(0.46, 0.82, density) * smoothstep(0.12, 0.32, frame.sun_direction.y);
+        if (quality == EXTRA_HIGH) {
+            opacity *= 0.62;
+        }
         rgb *= vec3<f32>(1.0) - vec3<f32>(0.30, 0.24, 0.13) * opacity * daylight;
     }
     if (cast_shadows) {
-        rgb *= vec3<f32>(1.0) - vec3<f32>(0.52, 0.45, 0.31) *
-               shadow_amount(input) * sky * (1.0 - lamp);
+        rgb *= vec3<f32>(1.0) - shadow_shade(input) * sky * (1.0 - lamp);
     }
     if (quality >= EXTRA_HIGH && frame.eye_in == 0u) {
         let far = smoothstep(16.0, 112.0, length(input.position));

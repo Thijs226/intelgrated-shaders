@@ -44,12 +44,25 @@ fn wind_at(xz: vec2<f32>) -> vec2<f32> {
 }
 
 fn clouds_at(p: vec2<f32>) -> f32 {
-    let coarse = noise2(p);
-    let turned = vec2<f32>(p.x + p.y, p.x - p.y);
+    // Part of the sample position snaps to a coarse grid, so the shapes keep
+    // flat sides and chunky corners: slabs, as Minecraft clouds are, with the
+    // un-snapped part left to break the grid up.
+    let cell = (floor(p * 1.6) + 0.5) / 1.6;
+    let q = mix(p, cell, 0.42);
+    let coarse = noise2(q);
+    let turned = vec2<f32>(q.x + q.y, q.x - q.y);
     let detail = noise2(turned * 1.63 + vec2<f32>(5.7, 3.8));
-    var coverage = mix(coarse, detail, 0.37);
+    // Detail erodes the thin parts most, so edges fray while cores stay solid.
+    var coverage = mix(coarse, detail, 0.37) - (1.0 - coarse) * detail * 0.10;
     if (quality >= EXTRA_HIGH) {
         coverage += (noise2(p * 5.2) - 0.5) * 0.22;
     }
     return coverage + frame.rain * 0.16;
+}
+
+// A thinner, higher sheet on its own slower drift. Only the sky stage reads
+// it, to lay over the main layer for depth.
+fn clouds_high_at(p: vec2<f32>) -> f32 {
+    let drift = p * 0.53 + vec2<f32>(frame.time * 0.006, 3.1);
+    return noise2(drift) * 0.72 + noise2(drift * 2.9 + vec2<f32>(9.4, 1.7)) * 0.28;
 }
