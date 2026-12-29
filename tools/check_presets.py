@@ -25,8 +25,17 @@ def check_variants():
     if tuple(opts["shadow_resolution"]["values"]) != ("512", "1024", "2048") \
             or opts["shadow_resolution"]["default"] != "1024":
         raise ValueError("Keep 1024 the default shadow resolution")
-    if shadow.get("entities_option") != "entity_shadows" or opts["entity_shadows"]["default"]:
-        raise ValueError("Entity shadows must stay opt-in")
+    if shadow.get("entities_option") != "entity_shadows" or not opts["entity_shadows"]["default"]:
+        raise ValueError("Entity shadows are on by default since 1.4 (the master switch still gates them)")
+    if manifest.get("vertex", {}).get("file") != "vertex.wgsl":
+        raise ValueError("The foliage sway needs its [vertex] stage")
+    materials = {entry["id"]: entry for entry in manifest["materials"]}
+    if set(materials) != {20, 21} or materials[20]["sprites"] != ["block/*_leaves"]:
+        raise ValueError("Keep the foliage material ids: 20 leaves, 21 plants")
+    if not any("short_grass" in pattern for pattern in materials[21]["sprites"]):
+        raise ValueError("Material 21 must name the plants")
+    if manifest.get("budget", {}).get("gpu_ms") != 2.5:
+        raise ValueError("Keep the declared GPU budget at 2.5 ms")
     if manifest["sky"]["clouds"] != {"option": "quality", "values": [1, 2]}:
         raise ValueError("Only Low and Medium use the game's cloud layer")
     common = (PACK / "sun.wgsl").read_text(encoding="utf-8")

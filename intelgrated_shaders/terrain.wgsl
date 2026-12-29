@@ -60,6 +60,14 @@ fn shadow_shade(input: MaterialInput) -> vec3<f32> {
     let lit = shadow_lit(pos, distance);
     var total = lit;
     var tint = vec3<f32>(0.52, 0.45, 0.31);
+    var strength = 1.0;
+    if (quality == MEDIUM) {
+        // Mellow's lesson: shade that removes less light and sits lighter
+        // reads gentle rather than heavy. Medium takes that softer hand;
+        // the higher presets keep the fuller shade their detail carries.
+        tint = vec3<f32>(0.44, 0.385, 0.275);
+        strength = 0.78;
+    }
     if (quality >= EXTRA_HIGH) {
         let lit_t = textureSampleCompareLevel(shadow_map_translucent, shadow_sampler, pos.xy, pos.z);
         total = min(lit, lit_t);
@@ -73,7 +81,7 @@ fn shadow_shade(input: MaterialInput) -> vec3<f32> {
     }
     let gates = fade * smoothstep(0.0, 0.24, lambert) *
                 smoothstep(0.04, 0.24, frame.light_direction.y) * (1.0 - frame.rain);
-    return tint * gates * (1.0 - total);
+    return tint * gates * (1.0 - total) * strength;
 }
 
 fn wave_slope(xz: vec2<f32>) -> vec2<f32> {
@@ -135,6 +143,17 @@ fn surface_water(input: MaterialInput, base: vec3<f32>, sky: f32, daylight: f32,
         reflected = mix(reflected, vec3<f32>(0.92, 0.28, 0.092), sun * toward * 0.5);
         reflected += vec3<f32>(0.016, 0.031, 0.068) * (1.0 - day()) * moonlight();
     }
+    if (quality == ULTRA && frame.has_reflection == 1u) {
+        // The engine's own mirror of the world, drawn at half resolution
+        // because this stage names it: where terrain stands in the mirror,
+        // water shows the shore, the trees and the roofs, not just the sky.
+        // Where the mirror holds only sky (its alpha is 0) the pack's own
+        // sky reflection above stands, sun path and all. Level 0 is named
+        // outright: this helper runs under non-uniform flow, where implicit
+        // derivatives are not available.
+        let mirror = textureSampleLevel(reflection, reflection_sampler, input.screen, 0.0);
+        reflected = mix(reflected, mirror.rgb, mirror.a * 0.62);
+    }
     var rgb = mix(water, reflected, 0.46 * fourth(edge) * sky) +
               sparkle * light * sky * (1.0 - frame.rain);
     if (quality >= HIGH) {
@@ -165,10 +184,58 @@ fn caustics(p: vec3<f32>) -> f32 {
     return line * line;
 }
 
+// The other dimensions get colour grading only. The sky stage draws the
+// Overworld's dome alone (there is no pack sky for the Nether or the End),
+// and the shadow camera follows the sun and moon, so neither place can be
+// relit or shadowed from a pack; what a pack can do is grade the colour
+// vanilla lit. Potato leaves every dimension exactly as vanilla draws it.
+fn dimension_grade(input: MaterialInput, original: vec3<f32>) -> vec3<f32> {
+    if (quality == POTATO) {
+        return original;
+    }
+    if (frame.dimension == -1) {
+        // The Nether warms toward ember: reds deepen, greens and blues
+        // sink, and block light (lava spill, lamps, fire) warms further
+        // than the dark does. What already glows lifts a little hotter, so
+        // lava and lit fungus read as the cave's light sources. There are
+        // no daylight terms: the Nether has no sky.
+        let lamp = input.light.x * input.light.x;
+        var rgb = original * vec3<f32>(1.07, 0.93, 0.85);
+        rgb *= vec3<f32>(1.0) + lamp * vec3<f32>(0.10, 0.02, -0.04) * light_strength;
+        rgb += original * input.emission * vec3<f32>(0.30, 0.10, 0.0) * light_strength;
+        return rgb;
+    }
+    if (frame.dimension == 1) {
+        // The End cools toward the void: a violet cast and a breath of
+        // desaturation, so the islands sit in cold, empty light. While one
+        // of the End's own sky flashes lasts, surfaces turned toward it
+        // lift pale violet with it; the flash is the dimension's weather,
+        // and the grade follows it rather than inventing light.
+        let lum = dot(original, vec3<f32>(0.2126, 0.7152, 0.0722));
+        var rgb = mix(vec3<f32>(lum), original, 0.90) * vec3<f32>(0.94, 0.92, 1.10);
+        if (frame.end_flash > 0.0) {
+            let facing = saturate(dot(input.normal, frame.end_flash_direction));
+            rgb += vec3<f32>(0.30, 0.22, 0.48) * frame.end_flash * (0.25 + 0.75 * facing) * 0.12;
+        }
+        return rgb;
+    }
+    // Any other dimension (frame.dimension 2) gets a neutral hand. One with
+    // a bedrock ceiling keeps its own light untouched; one with sky light
+    // takes the gentlest part of the Overworld grade below — its base
+    // colour shift, with no sun or moon terms, since another dimension's
+    // sun need not behave like this one's.
+    if (frame.has_ceiling == 1u || frame.has_skylight == 0u) {
+        return original;
+    }
+    let sky = input.light.y * input.light.y;
+    let shift = vec3<f32>(-0.10, -0.03, 0.12) + sky * vec3<f32>(0.25, 0.10, -0.16);
+    return original * max(vec3<f32>(0.0), vec3<f32>(1.0) + shift * light_strength);
+}
+
 fn material(input: MaterialInput) -> Surface {
     let original = input.albedo.rgb * input.lit_tint;
     if (frame.dimension != 0) {
-        return Surface(vec4<f32>(original, input.albedo.a));
+        return Surface(vec4<f32>(dimension_grade(input, original), input.albedo.a));
     }
     let sky = input.light.y * input.light.y;
     let daylight = day() * sky * (1.0 - frame.rain * 0.74);
@@ -203,6 +270,20 @@ fn material(input: MaterialInput) -> Surface {
         // whisper at new moon, when the dark should stay dark.
         shift += (1.0 - day()) * sky * moonlight() * vec3<f32>(-0.05, 0.01, 0.13);
         rgb *= max(vec3<f32>(0.0), vec3<f32>(1.0) + shift * light_strength);
+        // Highlight protection in full sun. Mellow, the Java pack this one
+        // takes its manners from, blows sand white at noon: the warmth
+        // above pushes bright, sky-lit surfaces past what their texture
+        // can show. Here the result is pressed through a soft shoulder
+        // instead — smooth, never quantised — gated to bright albedos in
+        // daylight, so sand, snow and quartz keep their grain at midday
+        // and nothing darker is touched.
+        let albedo_peak = max(input.albedo.r, max(input.albedo.g, input.albedo.b));
+        let bright = smoothstep(0.48, 0.68, albedo_peak) * daylight;
+        if (bright > 0.0) {
+            let lum = dot(rgb, vec3<f32>(0.2126, 0.7152, 0.0722));
+            let over = max(lum - 0.78, 0.0);
+            rgb *= 1.0 - bright * 0.85 * (over / (1.0 + over * 3.0));
+        }
     }
 
     if (quality >= LOW && water_strength > 0.0 && input.fluid == 1u && frame.eye_in == 0u) {

@@ -66,6 +66,12 @@ fn sky(input: SkyInput) -> vec4<f32> {
         return vec4<f32>(mix(input.color.rgb, tint, sky_strength), input.color.a);
     }
 
+    // Noon airiness: a touch less of the warm cut at the zenith and a
+    // breath more blue in its place, so midday reads light and open
+    // rather than heavy. The gradient stays smooth; nothing is stepped.
+    let noon_air = vec3<f32>(-0.018, 0.004, 0.030) * height * day() * clear;
+    let blue_air = blue * (vec3<f32>(1.0) + noon_air);
+
     let forward = saturate(dot(v, frame.sun_direction));
     // Twilight pools around the sun's side of the sky. The azimuth factor is
     // 1 looking at the sun's horizon point, 0 opposite it, and washes out
@@ -74,9 +80,9 @@ fn sky(input: SkyInput) -> vec4<f32> {
                                             normalize(frame.sun_direction.xz + vec2<f32>(0.0001))));
     let band = (1.0 - smoothstep(0.015, 0.46, abs(v.y))) * mix(0.52, 1.0, sun_side);
     let haze = mix(vec3<f32>(0.41, 0.18, 0.39), vec3<f32>(1.0, 0.29, 0.075), forward);
-    let twilight = mix(blue * vec3<f32>(0.76, 0.50, 0.94), haze, band * 0.66);
+    let twilight = mix(blue_air * vec3<f32>(0.76, 0.50, 0.94), haze, band * 0.66);
     let night = (1.0 - day()) * clear;
-    var rgb = mix(blue, twilight, warm);
+    var rgb = mix(blue_air, twilight, warm);
     // A violet shoulder rides above the warm band while the sun is low: the
     // band itself stays copper, its upper edge cools through purple.
     let shoulder = smoothstep(0.10, 0.52, v.y) * (1.0 - smoothstep(0.52, 0.95, v.y));

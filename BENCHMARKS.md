@@ -1,5 +1,36 @@
 # Intel graphics measurements
 
+## Version 1.4.0
+
+Not yet measured. No 1.4.0 frame times are claimed here; the Intel GPU test from 1.1.0 has not been rerun, and the new costs below say where the work sits, not what it costs on a GPU. Version 1.4.0 is the looks pass: leaves and plants sway in a new vertex stage (off on Potato, gentle on Low, full from Medium; shadows sway with them, since the stage draws the shadow map too), the Nether and the End get colour grades over their vanilla lighting (an ember grade below, a violet void grade in the End that follows its sky flash — the sky stage itself is Overworld-only in the API, so neither dimension can be given a pack sky or sun shadows), Medium's shadows go gentler in Mellow's manner, bright sky-lit surfaces get noon highlight protection so sand, snow and quartz keep their texture in full sun, Ultra's water reads the engine's half-resolution mirror, and the sky's noon goes a touch airier. Mob shadows now default on (the master shadow switch still gates everything). The manifest declares a GPU budget of 2.5 ms.
+
+Static cost, from Horizon's own checker (`horizon-shader check`, default preset), before → after:
+
+| Stage | Expressions | Texture reads |
+| --- | ---: | ---: |
+| sky (quarter resolution) | 767 → 779 | 0 → 0 |
+| vertex (new) | — → 353 | — → 0 |
+| material | 1650 → 1924 | 13 → 14 |
+
+The one added texture read is the engine's water mirror, sampled once per water fragment on Ultra only. The vertex stage runs per terrain corner, not per fragment, and its branch on the preset is a compile-time override, so Potato pays nothing for it. Everything else is arithmetic: the dimension grades run only outside the Overworld, the highlight shoulder only on bright daylight surfaces.
+
+Two honest warnings. First, the foliage vertex stage disables the Shadow Cache's stepped light: with shadows on, the terrain's shadow map is redrawn every frame instead of being kept while the light, scene and camera hold still. That is likely this version's largest real cost and it does not appear in the table above. Second, the water mirror exists because the material stage names it; the sampling branch is compile-time dead below Ultra, but if the engine still draws the mirror on lower presets, that is a further cost the table cannot show. Both need the on-PC test to settle.
+
+### Optimisation notes (for the PC-side pass)
+
+Written for whoever optimises this pack next on real hardware (agy/codex on the user's PC):
+
+1. **The material stage is the main target.** It runs per fragment at full resolution and is the pack's largest stage (1924 expressions). Everything in it that can move to a lower frequency — per-vertex, per-frame, or a coarser grid — is worth more than micro-tuning what stays.
+2. **Terrain cloud shade still evaluates `noise2` per fragment** (Extra High and up). A kept "world"-cache texture of cloud coverage, written once by a `[[before_world]]` pass and read by the material stage, would replace per-fragment noise with one fetch and add temporal stability. This is the biggest structural win available in the material stage.
+3. **The sky's clouds cost 2–4 `noise2` calls at quarter resolution.** A baked, scrolled coverage texture (a `[[textures]]` PNG, or a kept texture the sky reads) is the biggest structural win in the sky stage — but keep the blocky silhouettes: sample it in a way that preserves the slab shapes, per the design principles in the README.
+4. **Measure the shadow cost with foliage sway on before micro-tuning PCF.** The vertex stage's removal of Shadow Cache stepping (above) likely dwarfs the filter taps. If it does, consider whether sway should pause while the camera holds still, or accept the redraw and cut elsewhere.
+5. **Shadow PCF could early-out by distance at 9 taps** (Extra High/Ultra): beyond some range the far taps agree; a distance-based tap reduction buys back filter cost where the eye can't see it.
+6. **The per-frame scalar precompute was considered and skipped.** The shared time-of-day scalars (`day`, `copper`, `moonlight`, ~15 values) are cheap ALU recomputed per pixel; a `[[before_world]]` pass writing them to a kept buffer was the design, but `sun.wgsl` is shared with the vertex stage, which the API bars from reading kept resources, so the helpers must stay regardless and the buffer would only ever serve two of three stages — a second source of truth for a modest win. Revisit only if profiling shows the scalar math itself is hot.
+7. **Vulkan trap:** runtime-indexed `const` arrays are re-stored per loop iteration in the SPIR-V translation. Use `var<private>` arrays or constant indices in any loop that indexes lookup data.
+8. **Hard budget:** 24 000 expressions and 64 texture reads per stage (the checker's limits). The pack sits at 1924/14 in its largest stage; there is room, but spend it at quarter resolution or per-vertex before spending it per fragment.
+
+Release checks so far: Horizon's shader checker accepted all six presets with shadows on and off (including the new vertex stage and material ids), and the packaged file passed `cargo horizon-mod check`. In-game captures and the Intel GPU test are still to run. SHA-256 of `intelgrated_shaders-1.4.0.hshader` is `7b70afe28c2c98a2ae9e2e5ddb6a67e93c14c63a7acd8bef426ddba0295ba2f9`.
+
 ## Version 1.3.0
 
 Not yet measured. Version 1.3.0 is a polish pass over 1.2.0's look: dawn and dusk skies pool their colour around the sun's side of the horizon and gain a violet shoulder, the night zenith deepens, the sun and moon get two-lobe glows, the moon's halo, its path on water and the night fill on terrain follow the moon's phase, twilight splits terrain warm and cool, water takes its colour from its depth, distance mist starts at High and now tracks the frame's sky and fog colours, and the aurora dims under a full moon. No new passes, textures or options; the sky still runs at quarter resolution.
