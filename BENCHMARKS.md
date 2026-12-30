@@ -55,6 +55,7 @@ What changed in 1.5.0:
 - Coast sunset benchmarks ran `game_bench` for 3.5 seconds per preset/mode; Forest noon ran 3.0 seconds.
 - All 12 preset × shadow combinations (plus `Medium`, `High`, and `Ultra` with `Water reflections` on) loaded in Horizon with zero pack validation or WGSL errors. Screenshots verified across Potato–Ultra, rippled reflections, night aurora, rain, underwater caustics, and afternoon forest shadows.
 - All manifest, option, material, texture, and `tools/check_presets.py` Python invariants passed (`horizon-shader` CLI was not installed on `$PATH` on this machine, so full compilation/validation ran through Horizon itself).
+- SHA-256 of `intelgrated_shaders-1.5.0.hshader` is `59330310dc844648f5a91520a7f762e34785805ff2bccc122ad4f48528ba8fa9`.
 
 ## Version 1.4.0
 
