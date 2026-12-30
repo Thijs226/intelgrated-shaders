@@ -1,5 +1,61 @@
 # Intel graphics measurements
 
+## Version 1.5.0
+
+Measured head-to-head against 1.4.0 on **Intel(R) Graphics (RPL-S) / UHD Graphics 730** (Core i5-13400, Vulkan 1.4.363, Mesa 26.3.2, Linux 7.3) using Horizon 26.4.1 build `fbf1ec3` (shader API 0.2).
+
+What changed in 1.5.0:
+- **Gated the half-resolution water mirror pass** via `[reflection] option = "water_reflections" scale = 0.5` (off by default). Per-pass GPU timing confirmed 1.4.0's warning: simply naming `reflection` in the material stage caused Horizon to render the `Water mirror` pass on **every preset** (Potato through Extra High included), costing **1.64–2.41 ms** every frame even where the branch was compile-time dead.
+- **Replaced per-fragment `hash2`/`noise2` ALU with a tileable 256×256 RGBA8 lookup texture (`noise.png`)** in a dedicated `clouds.wgsl` shared only by `[sky]` and `[material]` (keeping `[vertex]` free of texture reads). Pre-smoothed cubic Hermite noise lives in channels R/G, two blended fine detail octaves in B, and strictly periodic anisotropic aurora ray noise in A.
+- **Removed redundant fragment math** in `terrain.wgsl` and `sky.wgsl`: dropped the redundant `frame.view_inverse` rotation multiply in `behind_distance()`, unified `dist`/`ray` into a single `inverseSqrt`, added a zero-overhead `POTATO` fast path, cached `day()`, `moonlight()` and `copper()` per fragment, guarded day/night-only sky and water math with uniform branches, and raised the sky cloud gate from `v.y > 0.085` to `v.y > 0.11`.
+- **Adaptive shadow sampling**: skips `shadow_map_translucent` and `shadow_color` when `lit <= 0.001`; on Extra High/Ultra, drops to 1 tap past `0.82 * shadow_distance`, 5 taps past `0.58 * shadow_distance`, and inside `0.58 * shadow_distance` takes centre + 4 outer taps first, only taking the 4 inner fill taps along penumbra edges (`0.0 < lit < 5.0`).
+- **Visual polish**: gentle wave-slope UV distortion on enabled water reflections (High+), matching teal tint on steep/flowing water faces (Medium+), slightly brighter underwater caustics (Extra High+), expanded swaying plants in material `21` (kelp, saplings, crops, sugar cane, bamboo, vines, roots, azalea), and gust/weather sway modulation in `vertex.wgsl`.
+
+### 1.4.0 → 1.5.0 comparison (Intel UHD Graphics 730)
+
+#### Coast sunset (`-549.5 66 212.5`, yaw `105`, pitch `3`, time `12250`)
+
+| Preset / Mode | 1.4.0 FPS | 1.5.0 FPS | FPS Δ | 1.4.0 GPU p50 | 1.5.0 GPU p50 | GPU p50 Δ | 1.5.0 `Copper sky` |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Potato (shadows off) | 136.2 | **187.2** | **+37.4%** | 7.28 ms | **5.47 ms** | −1.81 ms | 0.049 ms |
+| Low (shadows off) | 111.3 | **134.3** | **+20.7%** | 8.98 ms | **7.62 ms** | −1.35 ms | 0.064 ms |
+| Medium (shadows off) | 107.4 | **130.1** | **+21.1%** | 9.21 ms | **7.84 ms** | −1.37 ms | 0.068 ms |
+| High (shadows off) | 104.6 | **124.0** | **+18.5%** | 9.51 ms | **8.16 ms** | −1.35 ms | 0.080 ms |
+| Extra High (shadows off) | 98.4 | **121.2** | **+23.2%** | 10.07 ms | **8.35 ms** | −1.72 ms | 0.085 ms |
+| Ultra (refl off, shadows off) | 96.8 | **121.2** | **+25.2%** | 10.18 ms | **8.38 ms** | −1.80 ms | 0.087 ms |
+| Ultra (refl on, shadows off) | 96.8 | **96.6** | −0.2% | 10.18 ms | 10.35 ms | +0.17 ms | 0.093 ms |
+| Medium (refl on, shadows off) | — | **101.8** | — | — | 9.84 ms | — | 0.070 ms |
+| High (refl on, shadows off) | — | **99.4** | — | — | 10.07 ms | — | 0.082 ms |
+| Medium (shadows on) | 71.9 | **77.7** | **+8.1%** | 13.52 ms | **12.55 ms** | −0.97 ms | 0.076 ms |
+| High (shadows on) | 69.9 | **76.2** | **+9.0%** | 13.91 ms | **12.83 ms** | −1.08 ms | 0.087 ms |
+| Ultra (shadows on) | 64.7 | **73.4** | **+13.4%** | 14.77 ms | **13.29 ms** | −1.48 ms | 0.099 ms |
+
+#### Forest noon (`13.5 68 -13.5`, yaw `90`, pitch `0`, time `6000`)
+
+| Preset / Mode | 1.4.0 FPS | 1.5.0 FPS | FPS Δ | 1.4.0 GPU p50 | 1.5.0 GPU p50 | GPU p50 Δ | 1.5.0 `Copper sky` |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Medium (shadows off) | 97.7 | **124.9** | **+27.8%** | 10.33 ms | **8.26 ms** | −2.07 ms | 0.055 ms |
+| Medium (shadows on) | 74.8 | **86.0** | **+15.0%** | 13.02 ms | **11.42 ms** | −1.60 ms | 0.062 ms |
+| Ultra (shadows off) | 96.1 | **124.8** | **+29.9%** | 10.36 ms | **8.22 ms** | −2.14 ms | 0.073 ms |
+
+[1.5.0 Coast sunset preset CSV](preset-measurements.csv)
+
+### Per-pass GPU findings (Intel UHD Graphics 730)
+
+- **`Water mirror`**: **1.64–1.72 ms** (Coast sunset) and **2.29–2.41 ms** (Forest noon) on **all presets** in 1.4.0 → **0.000 ms** in 1.5.0 whenever `Water reflections` is off (and ~1.64 ms on Coast sunset when the player turns it on).
+- **`Copper sky`** (quarter resolution): on Ultra, **0.135 → 0.087 ms** at Coast sunset (**−36%**) and **0.123 → 0.073 ms** at Forest noon (**−41%**); on Extra High, **0.126 → 0.085 ms** (**−33%**).
+- **Terrain cloud shade**: Forest noon Ultra `World` dropped from **6.113 ms** to **5.181 ms** (**−0.93 ms**) after replacing per-fragment `noise2(wind_at(...))` with a single `noise.png` fetch.
+- **Shadow passes (honest note)**: with shadows on at 1024 px, the shadow redraw still dominates the shadow cost because the `[vertex]` foliage stage keeps Horizon's Shadow Cache disabled. In 1.4.0, solid + translucent shadow passes took **2.24 + 1.20 ms = 3.44 ms** at Coast sunset (Medium) and **1.95 + 0.23 ms = 2.18 ms** at Forest noon (Medium). In 1.5.0, the expanded swaying plant sprites (kelp, saplings, crops, vines, bamboo, sugar cane) increased those passes slightly to **2.53 + 1.25 ms = 3.77 ms** (Coast sunset) and **2.20 + 0.25 ms = 2.45 ms** (Forest noon), though total shadow-on GPU frame time still dropped **0.97–1.60 ms** thanks to gating the idle mirror pass and optimizing shadow PCF/translucent reads. Leave **Sun and moon shadows** off for the highest frame rate.
+- **Run-to-run note**: `World` pass medians showed slight variance between runs on Low/Medium Coast sunset and Forest noon Medium alongside Horizon's depth pre-pass heuristic, while total frame GPU p50 improved strongly across every tested view and preset.
+
+### Test conditions & checks
+
+- Horizon 26.4.1, client build `fbf1ec3`, shader API 0.2, Linux 7.3, Intel(R) Graphics (RPL-S) `0xa782`, Vulkan 1.4.363, Mesa 26.3.2.
+- Native 1280 × 720, render distance 8 chunks, gamma 0.5, VSync off, FPS cap 260, HUD hidden (`F1`). Creative world `bench_seed5` (seed 5), spectator mode, `HORIZON_STILL=1`, `HORIZON_SHADER_PACK_TIMING=1`.
+- Coast sunset benchmarks ran `game_bench` for 3.5 seconds per preset/mode; Forest noon ran 3.0 seconds.
+- All 12 preset × shadow combinations (plus `Medium`, `High`, and `Ultra` with `Water reflections` on) loaded in Horizon with zero pack validation or WGSL errors. Screenshots verified across Potato–Ultra, rippled reflections, night aurora, rain, underwater caustics, and afternoon forest shadows.
+- All manifest, option, material, texture, and `tools/check_presets.py` Python invariants passed (`horizon-shader` CLI was not installed on `$PATH` on this machine, so full compilation/validation ran through Horizon itself).
+
 ## Version 1.4.0
 
 Not yet measured. No 1.4.0 frame times are claimed here; the Intel GPU test from 1.1.0 has not been rerun, and the new costs below say where the work sits, not what it costs on a GPU. Version 1.4.0 is the looks pass: leaves and plants sway in a new vertex stage (off on Potato, gentle on Low, full from Medium; shadows sway with them, since the stage draws the shadow map too), the Nether and the End get colour grades over their vanilla lighting (an ember grade below, a violet void grade in the End that follows its sky flash — the sky stage itself is Overworld-only in the API, so neither dimension can be given a pack sky or sun shadows), Medium's shadows go gentler in Mellow's manner, bright sky-lit surfaces get noon highlight protection so sand, snow and quartz keep their texture in full sun, Ultra's water reads the engine's half-resolution mirror, and the sky's noon goes a touch airier. Mob shadows now default on (the master shadow switch still gates everything). The manifest declares a GPU budget of 2.5 ms.

@@ -1,21 +1,23 @@
 schema = 1
 id = "intelgrated_shaders"
 name = "Intelgrated Shaders"
-version = "1.4.0"
+version = "1.5.0"
 api = "0.2"
-description = "Six presets for Intel integrated graphics, from a simple sky tint to layered clouds, auroras and rippling water, with dawn and dusk skies, phase-lit moons, depth-coloured water, swaying leaves and plants, and a colour grade for the Nether and the End."
+description = "Six presets for Intel integrated graphics, from a simple sky tint to layered clouds, auroras and rippling water, with texture-backed cloud noise, gated water reflections, swaying foliage and plants, phase-lit moons, depth-coloured water, and dimension grades."
 authors = ["Thijs226"]
 license = "MIT"
 shared = ["sun.wgsl"]
 
 [sky]
 file = "sky.wgsl"
+files = ["clouds.wgsl"]
 name = "Copper sky"
 scale = 0.25
 clouds = { option = "quality", values = [1, 2] }
 
 [material]
 file = "terrain.wgsl"
+files = ["clouds.wgsl"]
 name = "Terrain and water"
 
 # Shares the material's module. Moves leaves and plants in the wind, for the
@@ -25,12 +27,23 @@ name = "Terrain and water"
 [vertex]
 file = "vertex.wgsl"
 
+[reflection]
+option = "water_reflections"
+scale = 0.5
+
 [shadow]
 resolution = 1024
 distance = 48.0
 option = "cast_shadows"
 resolution_option = "shadow_resolution"
 entities_option = "entity_shadows"
+
+# Pre-smoothed tileable RGBA noise lookup (replaces per-fragment hash/noise2 ALU).
+[[textures]]
+id = "noise"
+file = "noise.png"
+filter = "linear"
+wrap = "repeat"
 
 # Foliage the vertex stage sways. The first entry that names a sprite wins,
 # so leaves (full cubes, swaying as one) come before the plants.
@@ -42,11 +55,17 @@ sprites = ["block/*_leaves"]
 id = 21
 sprites = ["block/short_grass", "block/tall_grass", "block/fern", "block/large_fern",
            "block/*_fern", "block/seagrass", "block/tall_seagrass",
+           "block/kelp", "block/kelp_plant",
            "block/dandelion", "block/poppy", "block/allium", "block/azure_bluet",
            "block/*_tulip", "block/*_orchid", "block/oxeye_daisy", "block/cornflower",
            "block/lily_of_the_valley", "block/sunflower", "block/lilac",
            "block/rose_bush", "block/peony", "block/torchflower", "block/pitcher_plant",
-           "block/pink_petals", "block/spore_blossom", "block/*flower*"]
+           "block/pink_petals", "block/spore_blossom", "block/*flower*",
+           "block/*_sapling", "block/azalea*", "block/flowering_azalea*",
+           "block/wheat*", "block/carrots*", "block/potatoes*", "block/beetroots*",
+           "block/sugar_cane", "block/sweet_berry_bush*", "block/bamboo*",
+           "block/vine", "block/glow_lichen", "block/cave_vines*",
+           "block/hanging_roots", "block/nether_sprouts", "block/crimson_roots", "block/warped_roots"]
 
 [[options]]
 id = "quality"
@@ -77,6 +96,13 @@ name = "Mob shadows"
 description = "Mobs, players and other entities cast into the shadow map while Sun and moon shadows are on. On by default; off keeps their round vanilla shadows."
 type = "bool"
 default = true
+
+[[options]]
+id = "water_reflections"
+name = "Water reflections"
+description = "Mirrors the shore and terrain on water using a half-resolution reflection pass. Off by default for higher frame rates."
+type = "bool"
+default = false
 
 [[options]]
 id = "sky_strength"
@@ -112,7 +138,7 @@ step = 0.1
 id = "main"
 name = "Intelgrated"
 columns = 1
-items = ["quality", "cast_shadows", "shadow_resolution", "entity_shadows", "sky_strength", "light_strength", "water_strength"]
+items = ["quality", "cast_shadows", "shadow_resolution", "entity_shadows", "water_reflections", "sky_strength", "light_strength", "water_strength"]
 
 [budget]
 gpu_ms = 2.5
