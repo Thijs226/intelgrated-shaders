@@ -2,7 +2,7 @@
 
 # Intelgrated Shaders
 
-A native Horizon shader pack for Intel integrated graphics. Six presets range from a simple sky tint to rolling clouds, shimmering water and auroras. **Medium** is the default.
+A native Horizon shader pack for Intel integrated graphics — featuring smooth native-resolution volumetric clouds, silky bloom, filmic tonemapping, coloured block lights, Beer-Lambert depth water, swaying foliage, and **truly customizable presets**. Six presets range from ultra-fast **Potato** to cinematic **Ultra** (**Medium** is the default), and every individual feature can be overridden independently without leaving your preset.
 
 [Download the shader pack](https://github.com/Thijs226/intelgrated-shaders/releases/latest) · [Intel GPU measurements](BENCHMARKS.md) · [MIT license](LICENSE)
 
@@ -10,7 +10,7 @@ The name blends *Intel* and *integrated*. This is an independent community proje
 
 ## Install or update
 
-1. Download `intelgrated_shaders-1.5.0.hshader`. Leave the file compressed.
+1. Download `intelgrated_shaders-2.0.0.hshader`. Leave the file compressed.
 2. In Horizon, open **Options → Video Settings → Shaders → Shader Packs → Open Pack Folder**.
 3. Put the file in that folder. When updating, move the older Intelgrated file out of the folder so that only one copy remains.
 4. Select **Intelgrated Shaders**. Under its settings, open **General → Preset**, choose a quality level and select **Apply** or **Done**.
@@ -19,20 +19,29 @@ Requires Horizon shader API 0.2. Tested on Horizon 26.4.1. The full treatment ap
 
 ## Presets
 
-| Preset | What you see |
+| Preset | What you get (all individual settings stay customizable!) |
 | --- | --- |
-| **Potato** | Cloudless two-stop gradient and warm horizon. Original terrain light and water, still air. |
-| **Low** | Horizon’s clouds, cool forest shade, amber lamps and a teal water tint. Leaves, grass, crops, saplings and kelp stir gently with gusts. |
-| **Medium** | Stronger terrain colours, a two-part sunset halo, a moon halo that follows the moon’s phase, a violet shoulder above the twilight band, glints on flat water and a matching teal tint on flowing water. Twilight splits the terrain: sunlit faces warm, shaded faces cool. Foliage sways in a full breeze (stronger in rain and thunder), and bright blocks keep their texture in full sun instead of washing out. |
-| **High** | Moving cloud cover replaces the original clouds: chunky flat-sided slabs with shaded undersides and bright sunlit rims. Waves bend the glints, water deepens in colour with its depth and carries a silver moon path at night, distance mist begins, rain adds a wet sheen and faces respond to the sun. |
-| **Extra High** | A second, higher cloud sheet drifts over the first for depth, cloud shade falls on the terrain, and finer ripples, fuller sky-matched mist and moving bands of sunlight appear on submerged blocks. |
-| **Ultra** | High wisps, stronger moving cloud shade on terrain and ribbons of green and violet light on clear nights — dimmer under a full moon, as in life. |
+| **Potato** | Ultra-clean atmospheric sky gradient with zero clouds, original terrain light and water, no bloom, no tonemap, still air. |
+| **Low** | Fast single-layer smooth clouds, soft lighting, coloured block lights, tinted water, subtle bloom, crisp filmic tonemap, gentle foliage sway. |
+| **Medium** | Smooth 3-slice volumetric clouds (native resolution, zero pixelation!), balanced lighting with twilight split and noon highlight protection, water glints, subtle mist, bloom, vibrant filmic tonemap, full foliage breeze with gusts. |
+| **High** | Detailed volumetric clouds, rich lighting with hemisphere sky bounce, Beer-Lambert RGB depth water with Schlick Fresnel & shoreline shimmer, wet rain sheen, backlit foliage sun glow, soft 5-tap shadows when enabled. |
+| **Extra High** | 4-slice volumetric clouds + drifting high cirrus sheet, soft moving cloud shadows on terrain, fine water ripples, underwater caustics, full aerial mist with sun-inscatter, 9-tap penumbra-gated coloured shadows when enabled. |
+| **Ultra** | 5-slice volumetric clouds + cirrus & wisps, stronger cloud shadows, luminous multi-ribbon emerald/cyan/violet aurora curtains on clear nights, richest bloom. |
 
-**Sun and moon shadows** is a separate switch on every preset, off by default. It draws a shadow map with a 48-block half-width; **Shadow resolution** sets its size (512, 1024 or 2048, default 1024). Medium takes its shadows gently — lighter, removing less light, in the manner of the pack this one admires. High adds filtered samples to soften the edges, Extra High and Ultra add more (using penumbra-gated extra taps near the camera and fewer taps at long range) and let light through water, glass and ice keep that surface's colour instead of going grey. **Mob shadows** lets mobs, players and other entities cast into the map too; it is on by default, and off they keep their round vanilla shadows. Entity casting is the game's own work — the pack only asks for it — and a player in first person casts no body shadow, because the body is not drawn. One cost to know: because the pack moves foliage in a vertex stage, the game's Shadow Cache can no longer keep the terrain's shadow map while the scene holds still, so with shadows on the map is redrawn each frame. Leave the shadow switch off for the lowest GPU cost.
+### Customizable presets
 
-**Water reflections** is also a separate switch, off by default. When enabled, Horizon renders a half-resolution planar mirror of the shore, trees and roofs that water samples on Medium and above — with subtle wave-slope ripple distortion from High up. Gating the mirror behind its own option avoids the 1.6–2.4 ms hidden reflection pass cost measured on Intel UHD 730 in 1.4.0 when reflections were not used.
+Every visual option under the four sub-pages (**Sky & Clouds**, **Water & Reflections**, **Lighting, Bloom & Shadows**, **Foliage, Weather & Atmosphere**) defaults to **Preset**, which automatically follows your selected quality level. Change any single setting (for example, keep **Preset: Potato** for speed while turning **Clouds: Volumetric + Wisps** and **Night aurora: On**) and your manual choice always overrides the preset!
 
-The **Sky colours**, **Light and shade** and **Water sheen** controls start at 1. Potato keeps the original terrain and water regardless of those last two sliders. On other presets, zero Water sheen skips the water effects. After dark the night sky deepens toward the zenith so the game’s own stars sit in a darker sky, and the moon’s halo, its path on water and the cool fill on night terrain all follow the moon’s phase.
+**Sun and moon shadows** and **Water reflections** are separate master switches, both off by default for maximum FPS. **Water reflections** renders a half-resolution planar mirror of the shore, trees, and roofs with wave-slope ripple distortion on High+. **Sun path tilt** defaults to 22° and can be set from 0° to 40°.
+
+### Highlights in 2.0.0
+
+- **Zero-pixelation volumetric clouds** at full native sky resolution (`scale = 1.0`), driven by a C2-quintic seamlessly tileable 256 × 256 RGBA8 lookup texture (`noise.png`).
+- **Quarter-resolution separable Bloom** & **AgX/ACES-inspired Filmic Tonemap** (compatible with Horizon's engine TAA).
+- **Coloured block lights** for torches, lanterns, campfires, lava, magma, sea lanterns, soul lanterns/torches, amethyst, redstone, froglights, end rods, and beacons.
+- **Matched entity & weather shading** (`entity.wgsl`, `weather.wgsl`) so mobs, held items, rain, and snow blend seamlessly into the scene.
+- **Beer-Lambert RGB depth water** with Schlick Fresnel sky reflections, delicate shoreline edge shimmer, flowing-water tint matching, and bright underwater caustics.
+- **Backlit foliage sun glow** (subsurface scattering) on leaves and swaying plants.
 
 ## Design principles
 
@@ -43,7 +52,7 @@ The **Sky colours**, **Light and shade** and **Water sheen** controls start at 1
 
 ## Performance
 
-Start with Medium at 1280 × 720 and 8 chunks. Lower the preset for more headroom. The sky runs at one quarter of each screen dimension. Terrain reuses the game's lighting and animated water texture, and cloud/aurora noise reads a single seamlessly tileable 256 × 256 RGBA8 lookup texture (`noise.png`, ~251 KiB) instead of evaluating value noise ALU per pixel. The pack adds no ray tracing or post-processing passes, and declares a GPU budget of 2.5 ms in its manifest. On Intel UHD Graphics 730 (RPL-S, Mesa 26.3.2, Vulkan, 1280 × 720, 8 chunks), version 1.5.0 improves Coast sunset frame rates from 136→187 FPS on Potato (+37%), 107→130 FPS on Medium (+21%), 105→124 FPS on High (+19%), 98→121 FPS on Extra High (+23%), and 97→121 FPS on Ultra (+25% with **Water reflections** off; 97 FPS with reflections on). See [BENCHMARKS.md](BENCHMARKS.md) for full 1.4.0 vs 1.5.0 comparisons and per-pass GPU timings.
+Start with **Medium** at 1280 × 720 and 8 chunks. On **Intel UHD Graphics 730** (RPL-S, Vulkan, Mesa 26.3.2, 1280 × 720, 8 chunks), version 2.0.0 runs Coast sunset at **160 FPS on Potato**, **117 FPS on Low**, **107 FPS on Medium**, **86 FPS on High**, **83 FPS on Extra High**, and **80 FPS on Ultra** (with full native-res volumetric clouds, bloom, filmic tonemap, and coloured block lights). Leave **Sun and moon shadows** and **Water reflections** off for the highest frame rate. See [BENCHMARKS.md](BENCHMARKS.md) for full per-pass GPU timings and comparisons.
 
 ## Build and check
 
@@ -53,7 +62,7 @@ With [Horizon's shader tools](https://github.com/horizon-rust/horizon/blob/main/
 horizon-shader check intelgrated_shaders
 python3 tools/check_presets.py
 horizon-shader pack intelgrated_shaders
-cargo horizon-mod check intelgrated_shaders-1.5.0.hshader
+cargo horizon-mod check intelgrated_shaders-2.0.0.hshader
 ```
 
 The `intelgrated_shaders` directory contains the complete pack source. The icon, benchmark results and test scripts stay outside the release file.

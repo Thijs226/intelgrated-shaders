@@ -1,31 +1,40 @@
 schema = 1
 id = "intelgrated_shaders"
 name = "Intelgrated Shaders"
-version = "1.5.0"
+version = "2.0.0"
 api = "0.2"
-description = "Six presets for Intel integrated graphics, from a simple sky tint to layered clouds, auroras and rippling water, with texture-backed cloud noise, gated water reflections, swaying foliage and plants, phase-lit moons, depth-coloured water, and dimension grades."
+description = "Cinematic yet fast Horizon shader pack for Intel integrated graphics: crisp native-res volumetric clouds, bloom, filmic tonemap, coloured block lights, Beer-Lambert depth water, swaying foliage, and fully customizable presets."
 authors = ["Thijs226"]
 license = "MIT"
 shared = ["sun.wgsl"]
 
+[frame]
+antialiasing = "engine"
+
 [sky]
 file = "sky.wgsl"
 files = ["clouds.wgsl"]
-name = "Copper sky"
-scale = 0.25
-clouds = { option = "quality", values = [1, 2] }
+name = "Atmosphere and clouds"
+scale = 1.0
+clouds = false
+sun_path_rotation = 22.0
+sun_path_rotation_option = "sun_angle"
 
 [material]
 file = "terrain.wgsl"
 files = ["clouds.wgsl"]
 name = "Terrain and water"
 
-# Shares the material's module. Moves leaves and plants in the wind, for the
-# world and the shadow map alike. Note: a pack with a vertex stage gives up
-# the Shadow Cache's stepped light (the terrain's shadow map is then redrawn
-# each frame instead of kept while the scene holds still).
 [vertex]
 file = "vertex.wgsl"
+
+[entity]
+file = "entity.wgsl"
+name = "Entities and items"
+
+[weather]
+file = "weather.wgsl"
+name = "Rain and snow"
 
 [reflection]
 option = "water_reflections"
@@ -38,15 +47,63 @@ option = "cast_shadows"
 resolution_option = "shadow_resolution"
 entities_option = "entity_shadows"
 
-# Pre-smoothed tileable RGBA noise lookup (replaces per-fragment hash/noise2 ALU).
+[[post]]
+file = "post/bloom_h.wgsl"
+name = "Bloom extract & blur H"
+output = "bloom_a"
+scale = 0.25
+
+[[post]]
+file = "post/bloom_v.wgsl"
+name = "Bloom blur V"
+output = "bloom_b"
+scale = 0.25
+
+[[post]]
+file = "post/composite.wgsl"
+name = "Bloom & atmosphere"
+
+[tonemap]
+file = "tonemap.wgsl"
+name = "Filmic tonemap"
+
+# C2-smooth tileable RGBA noise lookup for volumetric clouds, ripples, and aurora rays.
 [[textures]]
 id = "noise"
 file = "noise.png"
 filter = "linear"
 wrap = "repeat"
 
-# Foliage the vertex stage sways. The first entry that names a sprite wins,
-# so leaves (full cubes, swaying as one) come before the plants.
+# Coloured block light sources (first matching entry wins).
+[[lights]]
+color = [0.35, 0.92, 1.0]
+blocks = ["soul_*", "sea_lantern", "conduit", "sculk_catalyst", "glow_lichen"]
+
+[[lights]]
+color = [1.0, 0.26, 0.14]
+blocks = ["redstone_torch", "redstone_wall_torch", "redstone_lamp", "*redstone_ore"]
+
+[[lights]]
+color = [0.80, 0.42, 1.0]
+blocks = ["amethyst_cluster", "large_amethyst_bud", "medium_amethyst_bud", "crying_obsidian", "respawn_anchor", "pearlescent_froglight"]
+
+[[lights]]
+color = [0.46, 1.0, 0.58]
+blocks = ["verdant_froglight"]
+
+[[lights]]
+color = [0.92, 0.96, 1.05]
+blocks = ["end_rod", "beacon"]
+
+[[lights]]
+color = [1.0, 0.46, 0.12]
+blocks = ["lava", "magma_block", "furnace", "smoker", "blast_furnace"]
+
+[[lights]]
+color = [1.0, 0.72, 0.34]
+blocks = ["*torch*", "*lantern*", "*campfire*", "fire", "glowstone", "jack_o_lantern", "*candle*", "shroomlight", "ochre_froglight"]
+
+# Foliage the vertex stage sways and the material stage gives backlit subsurface glow.
 [[materials]]
 id = 20
 sprites = ["block/*_leaves"]
@@ -67,10 +124,11 @@ sprites = ["block/short_grass", "block/tall_grass", "block/fern", "block/large_f
            "block/vine", "block/glow_lichen", "block/cave_vines*",
            "block/hanging_roots", "block/nether_sprouts", "block/crimson_roots", "block/warped_roots"]
 
+# --- Main Preset & Master Switches ---
 [[options]]
 id = "quality"
 name = "Preset"
-description = "Potato and Low save GPU time. Medium adds water glints. High to Ultra add waves, custom clouds and richer light."
+description = "Preconfigures every option still set to Preset. Override any individual setting in the sub-pages below."
 type = "choice"
 values = ["Potato", "Low", "Medium", "High", "Extra High", "Ultra"]
 default = "Medium"
@@ -78,14 +136,150 @@ default = "Medium"
 [[options]]
 id = "cast_shadows"
 name = "Sun and moon shadows"
-description = "Optional on every preset. Renders a 1024 px shadow map. Leave off for the highest frame rate."
+description = "Optional on every preset. Renders a shadow map from the sun or moon. Leave off for the highest frame rate."
 type = "bool"
 default = false
 
 [[options]]
+id = "water_reflections"
+name = "Water reflections"
+description = "Mirrors the shore, trees, and roofs on water using a half-resolution reflection pass. Off by default for higher frame rates."
+type = "bool"
+default = false
+
+# --- Sky & Clouds ---
+[[options]]
+id = "cloud_quality"
+name = "Clouds"
+description = "Preset follows your quality preset, or choose your own smooth volumetric cloud tier."
+type = "choice"
+values = ["Preset", "Off", "Simple", "Volumetric", "Volumetric + High Sheet", "Volumetric + Wisps"]
+default = "Preset"
+
+[[options]]
+id = "cloud_shadows"
+name = "Cloud shadows"
+description = "Moving shadows cast onto terrain by the cloud layer."
+type = "choice"
+values = ["Preset", "Off", "Soft", "Full"]
+default = "Preset"
+
+[[options]]
+id = "aurora_mode"
+name = "Night aurora"
+description = "Ribbons of emerald, cyan, and violet aurora light on clear nights."
+type = "choice"
+values = ["Preset", "Off", "On"]
+default = "Preset"
+
+[[options]]
+id = "sun_angle"
+name = "Sun path tilt"
+description = "Diagonal tilt of the sun and moon path in degrees."
+type = "choice"
+values = ["0", "15", "22", "30", "40"]
+default = "22"
+
+[[options]]
+id = "sky_strength"
+name = "Sky colours"
+description = "Strength of the atmospheric sky gradient, sunset glow, and clouds."
+type = "float"
+default = 1.0
+min = 0.0
+max = 1.5
+step = 0.1
+
+# --- Water & Reflections ---
+[[options]]
+id = "water_quality"
+name = "Water"
+description = "Preset follows your quality preset, or customize water depth absorption, waves, and glints."
+type = "choice"
+values = ["Preset", "Vanilla", "Tinted", "Glints", "Waves & Depth", "Waves, Depth & Ripples"]
+default = "Preset"
+
+[[options]]
+id = "caustics_mode"
+name = "Underwater caustics"
+description = "Animated refracted sunlight patterns dancing on submerged blocks."
+type = "choice"
+values = ["Preset", "Off", "On"]
+default = "Preset"
+
+[[options]]
+id = "shore_foam"
+name = "Shoreline edge shimmer"
+description = "Delicate bright aquatic shimmer where shallow water meets the shore."
+type = "choice"
+values = ["Preset", "Off", "On"]
+default = "Preset"
+
+[[options]]
+id = "water_strength"
+name = "Water sheen"
+description = "Strength of water tinting, depth absorption, reflections, and highlights."
+type = "float"
+default = 1.0
+min = 0.0
+max = 1.0
+step = 0.1
+
+# --- Lighting, Bloom & Shadows ---
+[[options]]
+id = "lighting_quality"
+name = "Lighting grade"
+description = "Sun warmth, cool sky bounce, twilight split tone, moonlight fill, and highlight protection."
+type = "choice"
+values = ["Preset", "Vanilla", "Soft", "Balanced", "Rich"]
+default = "Preset"
+
+[[options]]
+id = "colored_lights"
+name = "Coloured block lights"
+description = "Torches, lava, soul lanterns, amethyst, and redstone cast their own coloured light."
+type = "choice"
+values = ["Preset", "Off", "On"]
+default = "Preset"
+
+[[options]]
+id = "bloom_mode"
+name = "Bloom"
+description = "Soft silky halo around the sun, lava, lanterns, and bright water glints."
+type = "choice"
+values = ["Preset", "Off", "Subtle", "Balanced", "Cinematic"]
+default = "Preset"
+
+[[options]]
+id = "bloom_strength"
+name = "Bloom intensity"
+description = "Fine-tune the brightness of bloom glow."
+type = "float"
+default = 1.0
+min = 0.0
+max = 1.5
+step = 0.1
+
+[[options]]
+id = "tonemap_mode"
+name = "Filmic tonemap"
+description = "Smooth filmic highlight rolloff that prevents sunset, sand, and lava from harsh clipping."
+type = "choice"
+values = ["Preset", "Off (Linear)", "Crisp Filmic", "Vibrant Filmic"]
+default = "Preset"
+
+[[options]]
+id = "shadow_quality"
+name = "Shadow filtering"
+description = "Edge softness and coloured shadows through water, glass, and ice when shadows are on."
+type = "choice"
+values = ["Preset", "Sharp (1-tap)", "Soft (5-tap)", "Smooth (9-tap + coloured)"]
+default = "Preset"
+
+[[options]]
 id = "shadow_resolution"
 name = "Shadow resolution"
-description = "Size of the sun and moon shadow map while shadows are on. Higher is sharper and costs more GPU time."
+description = "Size of the sun and moon shadow map while shadows are on."
 type = "choice"
 values = ["512", "1024", "2048"]
 default = "1024"
@@ -93,52 +287,95 @@ default = "1024"
 [[options]]
 id = "entity_shadows"
 name = "Mob shadows"
-description = "Mobs, players and other entities cast into the shadow map while Sun and moon shadows are on. On by default; off keeps their round vanilla shadows."
+description = "Mobs, players, and other entities cast into the shadow map while shadows are on."
 type = "bool"
 default = true
 
 [[options]]
-id = "water_reflections"
-name = "Water reflections"
-description = "Mirrors the shore and terrain on water using a half-resolution reflection pass. Off by default for higher frame rates."
-type = "bool"
-default = false
-
-[[options]]
-id = "sky_strength"
-name = "Sky colours"
-description = "Depth of the blue sky and the copper glow near the sun."
-type = "float"
-default = 1.0
-min = 0.0
-max = 1.5
-step = 0.1
-
-[[options]]
 id = "light_strength"
 name = "Light and shade"
-description = "Terrain colour and lamplight strength. Potato keeps the original light."
+description = "Overall strength of terrain lighting, coloured lamps, and emissive glow."
 type = "float"
 default = 1.0
 min = 0.0
 max = 1.5
 step = 0.1
 
+# --- Foliage, Weather & Atmosphere ---
 [[options]]
-id = "water_strength"
-name = "Water sheen"
-description = "Low adds a teal tint. Medium and above add reflections of the sky and celestial light. Potato keeps vanilla water."
-type = "float"
-default = 1.0
-min = 0.0
-max = 1.0
-step = 0.1
+id = "foliage_sway"
+name = "Foliage sway"
+description = "Wind animation for leaves, grass, flowers, crops, saplings, vines, and kelp."
+type = "choice"
+values = ["Preset", "Off", "Gentle", "Breeze"]
+default = "Preset"
 
+[[options]]
+id = "foliage_subsurface"
+name = "Foliage sun glow"
+description = "Warm translucent backlighting through leaves and plants when looking toward the sun."
+type = "choice"
+values = ["Preset", "Off", "On"]
+default = "Preset"
+
+[[options]]
+id = "mist_quality"
+name = "Distance mist"
+description = "Atmospheric aerial perspective haze with golden sun-inscatter at dawn and dusk."
+type = "choice"
+values = ["Preset", "Off", "Light", "Full"]
+default = "Preset"
+
+[[options]]
+id = "rain_sheen"
+name = "Wet rain sheen"
+description = "Sky-reflecting wet gloss on upward-facing blocks during rainfall."
+type = "choice"
+values = ["Preset", "Off", "On"]
+default = "Preset"
+
+[[options]]
+id = "vignette_mode"
+name = "Vignette"
+description = "Subtle smooth edge framing around the view."
+type = "choice"
+values = ["Preset", "Off", "Subtle", "Cinematic"]
+default = "Preset"
+
+# --- Settings Pages ---
 [[pages]]
 id = "main"
 name = "Intelgrated"
 columns = 1
-items = ["quality", "cast_shadows", "shadow_resolution", "entity_shadows", "water_reflections", "sky_strength", "light_strength", "water_strength"]
+items = ["quality", "cast_shadows", "water_reflections", "page:sky", "page:water", "page:lighting", "page:world"]
+
+[[pages]]
+id = "sky"
+name = "Sky & Clouds"
+description = "Volumetric clouds, cloud shadows, night auroras, sun angle, and sky vibrancy."
+columns = 1
+items = ["cloud_quality", "cloud_shadows", "aurora_mode", "sun_angle", "sky_strength"]
+
+[[pages]]
+id = "water"
+name = "Water & Reflections"
+description = "Depth absorption, waves, glints, shoreline shimmer, and caustics."
+columns = 1
+items = ["water_quality", "caustics_mode", "shore_foam", "water_strength"]
+
+[[pages]]
+id = "lighting"
+name = "Lighting, Bloom & Shadows"
+description = "Lighting mood, coloured lamps, silky bloom, filmic tonemap, and shadows."
+columns = 1
+items = ["lighting_quality", "colored_lights", "bloom_mode", "bloom_strength", "tonemap_mode", "shadow_quality", "shadow_resolution", "entity_shadows", "light_strength"]
+
+[[pages]]
+id = "world"
+name = "Foliage, Weather & Atmosphere"
+description = "Wind sway, backlit leaves, distance mist, wet rain sheen, and vignette."
+columns = 1
+items = ["foliage_sway", "foliage_subsurface", "mist_quality", "rain_sheen", "vignette_mode"]
 
 [budget]
 gpu_ms = 2.5

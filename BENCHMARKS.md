@@ -1,5 +1,49 @@
 # Intel graphics measurements
 
+## Version 2.0.0
+
+Measured on **Intel(R) Graphics (RPL-S) / UHD Graphics 730** (Core i5-13400, Vulkan 1.4.363, Mesa 26.3.2, Linux 7.3) using Horizon 26.4.1 build `fbf1ec3` (shader API 0.2).
+
+What changed in 2.0.0:
+- **Zero-pixelation native-resolution volumetric clouds**: `[sky]` now renders at `scale = 1.0` with `clouds = false` and zero grid snapping, backed by a C2-quintic tileable 256 × 256 RGBA8 `noise.png` (`R` smooth macro cumulus, `G` billowy mid-detail, `B` feathered edges & ripples, `A` strictly periodic aurora rays). Marches 3–5 volumetric cumulus slices with sunward self-shading, silver linings, high cirrus sheet (Extra High+), wisps (Ultra), and multi-ribbon aurora curtains.
+- **Presets as customizable packages**: every individual visual feature (`cloud_quality`, `cloud_shadows`, `aurora_mode`, `water_quality`, `caustics_mode`, `shore_foam`, `lighting_quality`, `colored_lights`, `bloom_mode`, `tonemap_mode`, `shadow_quality`, `foliage_sway`, `foliage_subsurface`, `mist_quality`, `rain_sheen`, `vignette_mode`) defaults to `"Preset"`, organized into four sub-pages (**Sky & Clouds**, **Water & Reflections**, **Lighting, Bloom & Shadows**, **Foliage, Weather & Atmosphere**). Changing `Preset` reconfigures every option still on `Preset`; any manual selection always wins via compile-time-foldable WGSL `override` resolvers.
+- **Major visual upgrades**: quarter-resolution separable Gaussian **Bloom** (`post/bloom_h.wgsl`, `post/bloom_v.wgsl`, `post/composite.wgsl`), AgX/ACES-inspired **Filmic Tonemap** (`tonemap.wgsl`, preserves Horizon TAA upscaling), **Coloured Block Lights** (`[[lights]]` for amber torches, fiery lava, cyan soul/sea lanterns, violet amethyst, crimson redstone, emerald froglights, and end rods), **Matched Entity Shading** (`entity.wgsl`), **Atmospheric Weather** (`weather.wgsl`), **Beer-Lambert RGB depth water + Schlick Fresnel + delicate shoreline shimmer**, **sunlit foliage subsurface glow**, **hemisphere sky-bounce ambient**, **sun-inscatter aerial mist**, and a **22° diagonal sun path tilt** (customizable).
+
+### 2.0.0 measurements (Intel UHD Graphics 730)
+
+#### Coast sunset (`-549.5 66 212.5`, yaw `105`, pitch `3`, time `12250`)
+
+| Preset / Mode | Avg FPS | GPU p50 | Frame p95 | `Atmosphere & clouds` | Bloom H + V + Comp | `Filmic tonemap` |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Potato (shadows off) | **160.0** | 6.28 ms | 6.98 ms | 0.80 ms | 0.29 ms | 0.22 ms |
+| Low (shadows off) | **116.5** | 8.68 ms | 9.38 ms | 0.92 ms | 0.55 ms | 0.22 ms |
+| Medium (shadows off) | **107.2** | 9.42 ms | 10.13 ms | 1.09 ms | 0.60 ms | 0.25 ms |
+| High (shadows off) | **86.1** | 11.53 ms | 12.21 ms | 1.13 ms | 0.60 ms | 0.25 ms |
+| Extra High (shadows off) | **82.6** | 12.00 ms | 12.67 ms | 1.30 ms | 0.60 ms | 0.25 ms |
+| Ultra (refl off, shadows off) | **80.5** | 12.28 ms | 13.17 ms | 1.56 ms | 0.60 ms | 0.25 ms |
+| Ultra (refl on, shadows off) | **69.0** | 14.30 ms | — | 1.56 ms | 0.62 ms | 0.25 ms |
+| Medium (shadows on) | **66.8** | 14.39 ms | — | 1.09 ms | 0.60 ms | 0.25 ms |
+| High (shadows on) | **57.7** | 16.60 ms | — | 1.13 ms | 0.62 ms | 0.26 ms |
+| Ultra (shadows on) | **55.5** | 17.35 ms | — | 1.56 ms | 0.60 ms | 0.25 ms |
+
+#### Forest noon (`13.5 68 -13.5`, yaw `90`, pitch `0`, time `6000`)
+
+| Preset / Mode | Avg FPS | GPU p50 | `Atmosphere & clouds` |
+| --- | ---: | ---: | ---: |
+| Medium (shadows off) | **107.7** | 9.34 ms | 0.86 ms |
+| Medium (shadows on) | **75.6** | 12.67 ms | 0.86 ms |
+| Ultra (shadows off) | **90.2** | 10.84 ms | 1.18 ms |
+
+[2.0.0 Coast sunset preset CSV](preset-measurements.csv)
+
+### Test conditions & checks
+
+- Horizon 26.4.1, client build `fbf1ec3`, shader API 0.2, Linux 7.3, Intel(R) Graphics (RPL-S) `0xa782`, Vulkan 1.4.363, Mesa 26.3.2.
+- Native 1280 × 720, render distance 8 chunks, gamma 0.5, VSync off, FPS cap 260, HUD hidden (`F1`). Creative world `bench_seed5` (seed 5), spectator mode, `HORIZON_STILL=1`, `HORIZON_SHADER_PACK_TIMING=1`.
+- All 8 shader stages loaded cleanly in Horizon with zero errors (including custom override verification: `Preset: Potato` + manual `Clouds: Volumetric + Wisps` + `Night aurora: On`, coloured block light night scene with sea lantern / soul lantern / lantern / amethyst cluster / magma block / shroomlight, rain, underwater, and afternoon shadows).
+- All `tools/check_presets.py` manifest, page uniqueness, option override, material, and invariant checks passed.
+- SHA-256 of `intelgrated_shaders-2.0.0.hshader` is `60f6454bf394f8f61b715936b35e8ed582012a53cfa0bb3cd6a456e19b7dbb0a`.
+
 ## Version 1.5.0
 
 Measured head-to-head against 1.4.0 on **Intel(R) Graphics (RPL-S) / UHD Graphics 730** (Core i5-13400, Vulkan 1.4.363, Mesa 26.3.2, Linux 7.3) using Horizon 26.4.1 build `fbf1ec3` (shader API 0.2).

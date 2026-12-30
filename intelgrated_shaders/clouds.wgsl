@@ -1,42 +1,60 @@
-// Texture-backed cloud and noise helpers shared by the sky and material stages.
-// Kept out of sun.wgsl so the vertex stage stays completely free of texture reads.
-// noise.png is a tileable 256x256 RGBA8 lookup with 32 periodic cubic value cells
-// across [0, 1] UV in R and G, two-octave fine detail in B, and anisotropic
-// aurora ray noise in A.
-const NOISE_SCALE: f32 = 1.0 / 32.0;
+// Smooth multi-octave volumetric cloud and noise helpers shared by [sky] and [material].
+// Kept out of sun.wgsl so [vertex] stays completely free of texture reads.
+//
+// noise.png is a C2-quintic tileable 256x256 RGBA8 lookup:
+//   R: ultra-smooth macro cumulus silhouettes (16x16 + 32x32)
+//   G: puffy mid-frequency cloud billow fBm / water swells (32x32 + 64x64)
+//   B: crisp feathered cloud edges & fine ripples (64x64 + 128x128)
+//   A: strictly periodic anisotropic aurora curtain rays (64x16 + 128x32)
 
-fn noise_rgba(p: vec2<f32>) -> vec4<f32> {
-    return textureSampleLevel(noise, noise_sampler, p * NOISE_SCALE, 0.0);
-}
-
-// Project the sky and its moving shade into the same horizontal plane.
 fn wind_at(xz: vec2<f32>) -> vec2<f32> {
-    return xz * vec2<f32>(0.017, 0.023) + frame.time * vec2<f32>(0.011, 0.003);
+    return xz * vec2<f32>(0.00052, 0.00048) + frame.time * vec2<f32>(0.0022, 0.00075);
 }
 
-fn clouds_at(p: vec2<f32>) -> f32 {
-    // Part of the sample position snaps to a coarse grid, so the shapes keep
-    // flat sides and chunky corners: slabs, as Minecraft clouds are, with the
-    // un-snapped part left to break the grid up.
-    let cell = (floor(p * 1.6) + 0.5) / 1.6;
-    let q = mix(p, cell, 0.42);
-    let coarse = noise_rgba(q).r;
-    let turned = vec2<f32>(q.x + q.y, q.x - q.y);
-    let dtex = noise_rgba(turned * 1.63 + vec2<f32>(5.7, 3.8));
-    let detail = dtex.g;
-    // Detail erodes the thin parts most, so edges fray while cores stay solid.
-    var coverage = mix(coarse, detail, 0.37) - (1.0 - coarse) * detail * 0.10;
-    if (quality >= EXTRA_HIGH) {
-        // Channel B already carries two blended fine octaves, avoiding an extra fetch.
-        coverage += (dtex.b - 0.5) * 0.22;
+fn wind_detail_at(xz: vec2<f32>) -> vec2<f32> {
+    return xz * vec2<f32>(0.00145, 0.00138) + frame.time * vec2<f32>(0.0036, 0.0014);
+}
+
+// Smooth organic cumulus density at normalized layer height h in [0, 1].
+// Zero floor/grid snapping: silhouettes are silky-smooth at native sky resolution.
+fn cumulus_density(uv: vec2<f32>, uv_detail: vec2<f32>, h: f32, detailed: bool) -> f32 {
+    let base_s = textureSampleLevel(noise, noise_sampler, uv, 0.0);
+    // Gentle domain warp breaks straight lines and creates curling billowy lobes.
+    let warp = (base_s.gb - vec2<f32>(0.5)) * 0.068;
+    let shaped = textureSampleLevel(noise, noise_sampler, uv + warp, 0.0);
+
+    var n = shaped.r * 0.62 + shaped.g * 0.38;
+    if (detailed) {
+        let fine = textureSampleLevel(noise, noise_sampler, uv_detail - warp * 0.85, 0.0);
+        // High-frequency fBm softly feathers edges without breaking cloud cores.
+        n = n * 0.78 + fine.b * 0.22;
+        n -= (1.0 - shaped.r) * fine.g * 0.14;
     }
-    return coverage + frame.rain * 0.16;
+
+    let rain_boost = frame.rain * 0.16 + frame.thunder * 0.06;
+    let threshold = 0.50 - rain_boost;
+    let raw = smoothstep(threshold, threshold + 0.23, n);
+
+    // Classic cumulus profile: flat condensation base, rounded billowing tops.
+    let bottom = smoothstep(0.0, 0.20, h);
+    let top = 1.0 - smoothstep(0.32 + raw * 0.55, 1.0, h);
+    return raw * bottom * top;
 }
 
-// A thinner, higher sheet on its own slower drift. Only the sky stage reads
-// it, to lay over the main layer for depth.
-fn clouds_high_at(p: vec2<f32>) -> f32 {
-    let drift = p * 0.53 + vec2<f32>(frame.time * 0.006, 3.1);
-    let s = noise_rgba(drift);
-    return s.g * 0.72 + s.b * 0.28;
+// Fast single-layer density for Simple clouds or terrain cloud shadows.
+fn cloud_shadow_density(xz: vec2<f32>) -> f32 {
+    let s = textureSampleLevel(noise, noise_sampler, wind_at(xz), 0.0);
+    let n = s.r * 0.62 + s.g * 0.38;
+    let rain_boost = frame.rain * 0.16 + frame.thunder * 0.06;
+    return smoothstep(0.50 - rain_boost, 0.72 - rain_boost, n);
+}
+
+// High-altitude wispy cirrus veil drifting slowly on its own wind.
+fn cirrus_density(xz: vec2<f32>) -> f32 {
+    let uv = xz * vec2<f32>(0.00028, 0.00052) + frame.time * vec2<f32>(0.0008, 0.0003);
+    let s1 = textureSampleLevel(noise, noise_sampler, uv, 0.0);
+    let warp = (s1.rg - vec2<f32>(0.5)) * 0.085;
+    let s2 = textureSampleLevel(noise, noise_sampler, uv * 1.9 + warp + vec2<f32>(0.27, 0.61), 0.0);
+    let streak = s1.g * 0.55 + s2.b * 0.45;
+    return smoothstep(0.56, 0.86, streak);
 }

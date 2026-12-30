@@ -1,27 +1,21 @@
-override light_strength: f32 = 1.0;
-override water_strength: f32 = 1.0;
-override cast_shadows: bool = false;
-override water_reflections: bool = false;
+// Terrain, water, coloured block lights, foliage subsurface glow, cloud shade,
+// shadows, and aerial perspective mist. Every feature resolves through eff_*()
+// so presets act as preconfigured packages while manual options always override.
 
-// Filtered shadow lookup. Potato to Medium read the centre texel only (the
-// comparison sampler already filters 2x2). High adds 4 taps. Extra High and
-// Ultra adapt tap count by distance and skip inner fill taps outside penumbras.
 fn shadow_lit(pos: vec3<f32>, dist: f32) -> f32 {
     var lit = textureSampleCompareLevel(shadow_map, shadow_sampler, pos.xy, pos.z);
-    if (quality >= HIGH) {
+    let mode = eff_shadow_filter();
+    if (mode >= 2u) {
         let range = dist / frame.shadow_distance;
-        if (quality >= EXTRA_HIGH && range > 0.82) {
+        if (mode >= 3u && range > 0.82) {
             return lit;
         }
         var r = 0.85;
-        if (quality >= EXTRA_HIGH) {
-            r = 1.05;
-        }
-        if (quality == ULTRA) {
-            r = 1.3;
+        if (mode >= 3u) {
+            r = 1.15;
         }
         let o = r * (1.0 + min(dist, 96.0) * 0.010) / frame.shadow_resolution;
-        if (quality >= EXTRA_HIGH && range <= 0.58) {
+        if (mode >= 3u && range <= 0.58) {
             // Sample centre + outer 4 first; only fill inner 4 along penumbra edges.
             let g = vec2<f32>(o * 1.22, o * 0.37);
             let h = vec2<f32>(g.y, -g.x);
@@ -51,10 +45,6 @@ fn shadow_lit(pos: vec3<f32>, dist: f32) -> f32 {
     return lit;
 }
 
-// Keep the low presets free of a shadow pass unless the player opts in.
-// Bias away from the face and fade before the map's edges enter view.
-// Returns the light removed, as a colour: grey under solid shade, and on
-// Extra High and up the tint of the water, glass or ice the light crossed.
 fn shadow_shade(input: MaterialInput, dist: f32) -> vec3<f32> {
     if (!cast_shadows || frame.has_shadow == 0u) {
         return vec3<f32>(0.0);
@@ -71,16 +61,14 @@ fn shadow_shade(input: MaterialInput, dist: f32) -> vec3<f32> {
     }
     let lit = shadow_lit(pos, dist);
     var total = lit;
-    var tint = vec3<f32>(0.52, 0.45, 0.31);
+    var tint = vec3<f32>(0.54, 0.45, 0.28);
     var strength = 1.0;
-    if (quality == MEDIUM) {
-        // Mellow's lesson: shade that removes less light and sits lighter
-        // reads gentle rather than heavy. Medium takes that softer hand;
-        // the higher presets keep the fuller shade their detail carries.
-        tint = vec3<f32>(0.44, 0.385, 0.275);
-        strength = 0.78;
+    if (quality == MEDIUM && shadow_quality == 0u) {
+        // Gentle Mellow-inspired shadow contrast on Medium default.
+        tint = vec3<f32>(0.45, 0.38, 0.25);
+        strength = 0.80;
     }
-    if (quality >= EXTRA_HIGH && lit > 0.001) {
+    if (eff_shadow_filter() >= 3u && lit > 0.001) {
         let lit_t = textureSampleCompareLevel(shadow_map_translucent, shadow_sampler, pos.xy, pos.z);
         total = min(lit, lit_t);
         if (lit_t < lit - 0.001) {
@@ -96,23 +84,43 @@ fn shadow_shade(input: MaterialInput, dist: f32) -> vec3<f32> {
     return tint * gates * (1.0 - total) * strength;
 }
 
-fn wave_slope(xz: vec2<f32>) -> vec2<f32> {
-    let a = sin(dot(xz, vec2<f32>(1.75, 0.83)) + 1.3 * frame.time);
-    let b = cos(dot(xz, vec2<f32>(-0.64, 2.64)) - 1.93 * frame.time);
-    var tilt = vec2<f32>(a + 0.33 * b, b - 0.41 * a);
-    if (quality >= EXTRA_HIGH) {
-        tilt += 0.42 * sin(xz.yx * vec2<f32>(4.6, 6.1) + vec2<f32>(b, a) + frame.time * 2.4);
+// Smooth organic wave slope from our tileable noise texture (channels G & B).
+fn wave_slope(xz: vec2<f32>, ripples: bool) -> vec2<f32> {
+    let uv1 = xz * 0.028 + vec2<f32>(frame.time * 0.024, frame.time * 0.011);
+    let uv2 = xz * 0.047 + vec2<f32>(-frame.time * 0.019, frame.time * 0.028);
+    let s1 = textureSampleLevel(noise, noise_sampler, uv1, 0.0);
+    let s2 = textureSampleLevel(noise, noise_sampler, uv2, 0.0);
+    var tilt = (s1.gb - vec2<f32>(0.5)) * 1.15 + (s2.bg - vec2<f32>(0.5)) * 0.90;
+    if (ripples) {
+        let uv3 = xz * 0.115 + vec2<f32>(frame.time * 0.052, -frame.time * 0.041);
+        let s3 = textureSampleLevel(noise, noise_sampler, uv3, 0.0);
+        tilt += (s3.gb - vec2<f32>(0.5)) * 0.62;
     }
-    return tilt * (0.023 + frame.rain * 0.016);
+    return tilt * (0.068 + frame.rain * 0.042);
 }
 
-// How far the point stored in the opaque depth buffer lies from the camera,
-// rebuilt from the frame's inverse projection. view_inverse is a pure rotation
-// and preserves Euclidean length, so skipping it saves a 4x4 matrix multiply.
+// view_inverse is a pure rotation and preserves Euclidean length, saving a 4x4 multiply.
 fn behind_distance(screen: vec2<f32>, depth: f32) -> f32 {
     let ndc = vec3<f32>(screen.x * 2.0 - 1.0, 1.0 - screen.y * 2.0, depth);
     let view = frame.projection_inverse * vec4<f32>(ndc, 1.0);
     return length(view.xyz) / abs(view.w);
+}
+
+fn water_sky_reflection(reflected_ray: vec3<f32>, day_val: f32, night_val: f32, moon_val: f32, sun: f32) -> vec3<f32> {
+    let elev = saturate(reflected_ray.y);
+    let clear = 1.0 - frame.rain;
+    let day_zen = vec3<f32>(0.085, 0.245, 0.680);
+    let day_hor = vec3<f32>(0.440, 0.640, 0.860);
+    var refl = mix(day_hor, day_zen, sqrt(elev));
+    refl = mix(vec3<f32>(0.22, 0.27, 0.34), refl, clear);
+    let night_refl = mix(vec3<f32>(0.016, 0.028, 0.068), vec3<f32>(0.004, 0.008, 0.026), elev) * (0.55 + 0.45 * moon_val);
+    refl = mix(night_refl, refl, day_val);
+    if (sun > 0.0) {
+        let sun_dot = saturate(dot(reflected_ray, frame.sun_direction));
+        let dusk_col = mix(vec3<f32>(0.72, 0.26, 0.38), vec3<f32>(1.28, 0.50, 0.16), sun_dot);
+        refl = mix(refl, dusk_col, sun * (0.35 + 0.55 * (1.0 - elev)));
+    }
+    return refl;
 }
 
 fn surface_water(
@@ -126,60 +134,69 @@ fn surface_water(
     moon_val: f32,
     dist: f32,
     ray: vec3<f32>,
+    w_mode: u32,
 ) -> vec3<f32> {
-    // Depth-based body colour on High and up: one read of the depth the
-    // engine already keeps behind translucent terrain. Shallow water stays
-    // bright and teal over its bed; deep water absorbs toward dark blue.
-    var body = base;
-    if (quality >= HIGH) {
+    var body = base * vec3<f32>(0.70, 1.32, 1.12);
+    var column = 4.0;
+    var has_depth = false;
+    if (w_mode >= 4u) {
         let behind = textureLoad(opaque_depth, vec2<i32>(input.screen * frame.resolution), 0);
-        let column = clamp(behind_distance(input.screen, behind) - dist, 0.0, 20.0);
-        let deep = 1.0 - exp(-column * 0.16);
-        body = mix(base * vec3<f32>(1.06, 1.10, 1.02), base * vec3<f32>(0.36, 0.62, 0.95), deep);
+        column = clamp(behind_distance(input.screen, behind) - dist, 0.0, 24.0);
+        has_depth = true;
+        // Beer-Lambert RGB absorption: red absorbs first, leaving luminous turquoise
+        // shallows melting smoothly into deep sapphire ocean water.
+        let transmittance = exp(-column * vec3<f32>(0.24, 0.095, 0.050));
+        let deep_tint = vec3<f32>(0.015, 0.062, 0.145) * (0.22 + 0.78 * day_val) * (1.0 - frame.rain * 0.35);
+        body = mix(deep_tint, base * vec3<f32>(0.92, 1.18, 1.10), transmittance);
     }
+
     var reflected_ray = ray * vec3<f32>(1.0, -1.0, 1.0);
-    var edge = saturate(1.0 + ray.y);
+    var normal = vec3<f32>(0.0, 1.0, 0.0);
     var slope = vec2<f32>(0.0);
-    if (quality >= HIGH) {
-        slope = wave_slope(input.position.xz + frame.camera_position.xz);
-        let normal = normalize(vec3<f32>(slope.x, 1.0, slope.y));
+    if (w_mode >= 4u) {
+        slope = wave_slope(input.position.xz + frame.camera_position.xz, w_mode >= 5u);
+        normal = normalize(vec3<f32>(slope.x, 1.0, slope.y));
         reflected_ray = reflect(ray, normal);
-        edge = saturate(1.0 + dot(normal, ray));
     }
-    let sun_dot = dot(reflected_ray, frame.sun_direction);
-    let highlight = saturate(1.0 - 25.0 * (1.0 - abs(sun_dot)));
-    let ripple = saturate(1.6 * input.albedo.g - 0.36);
-    var sparkle = fourth(highlight) * (0.18 + 3.2 * ripple);
-    if (quality >= EXTRA_HIGH) {
-        sparkle += 1.25 * fourth(saturate(1.0 - 240.0 * (1.0 - abs(sun_dot)))) * ripple;
+    let ndotv = saturate(-dot(normal, ray));
+    let fresnel = fresnel_schlick(ndotv, 0.04) * sky;
+
+    let sun_dot = saturate(dot(reflected_ray, frame.sun_direction));
+    let broad = fourth(saturate(1.0 - 18.0 * (1.0 - sun_dot)));
+    let ripple = saturate(1.5 * input.albedo.g - 0.30);
+    var sparkle = broad * (0.35 + 2.8 * ripple);
+    if (w_mode >= 5u) {
+        sparkle += 2.2 * fourth(saturate(1.0 - 180.0 * (1.0 - sun_dot))) * (0.4 + ripple);
     }
-    let solar = mix(vec3<f32>(1.0, 0.97, 0.83), vec3<f32>(1.0, 0.46, 0.11), sun);
-    let lunar = vec3<f32>(0.035, 0.066, 0.115) * night_val * moon_val;
-    let light = select(lunar, solar * day_val, sun_dot > 0.0);
-    let water = body * vec3<f32>(0.65, 1.65, 0.82) + vec3<f32>(0.0, 0.052, 0.025) * daylight;
-    var reflected = mix(frame.sky_color, vec3<f32>(0.98, 0.34, 0.14), sun * 0.75);
-    if (quality >= HIGH) {
-        let toward = saturate(0.5 + sun_dot * 0.5);
-        reflected = mix(reflected, vec3<f32>(0.92, 0.28, 0.092), sun * toward * 0.5);
-        if (night_val > 0.0) {
-            reflected += vec3<f32>(0.016, 0.031, 0.068) * night_val * moon_val;
-        }
-    }
+
+    let solar = mix(vec3<f32>(1.25, 1.15, 0.92), vec3<f32>(1.55, 0.62, 0.16), sun);
+    var reflected = water_sky_reflection(reflected_ray, day_val, night_val, moon_val, sun);
     if (water_reflections && frame.has_reflection == 1u) {
-        // Sample the engine's half-resolution mirror only when the player enables
-        // Water reflections, with gentle wave-slope distortion on High and up.
-        let refl_uv = clamp(input.screen + slope * vec2<f32>(0.07, 0.12), vec2<f32>(0.002), vec2<f32>(0.998));
+        let refl_uv = clamp(input.screen + slope * vec2<f32>(0.075, 0.13), vec2<f32>(0.002), vec2<f32>(0.998));
         let mirror = textureSampleLevel(reflection, reflection_sampler, refl_uv, 0.0);
-        reflected = mix(reflected, mirror.rgb, mirror.a * 0.62);
+        reflected = mix(reflected, mirror.rgb, mirror.a * 0.72);
     }
-    var rgb = mix(water, reflected, 0.46 * fourth(edge) * sky) +
-              sparkle * light * sky * (1.0 - frame.rain);
-    if (quality >= HIGH && night_val > 0.0) {
-        // A tight silver path under the moon, broken up by the same ripple
-        // that breaks the sun's glints, and scaled by the moon's phase.
-        let moon_dot = dot(reflected_ray, frame.moon_direction);
-        let path = fourth(saturate(1.0 - 90.0 * (1.0 - abs(moon_dot))));
-        rgb += vec3<f32>(0.30, 0.38, 0.52) * path * ripple * sky *
+
+    var rgb = mix(body, reflected, clamp(fresnel * 0.88, 0.0, 0.86)) +
+              sparkle * solar * day_val * sky * (1.0 - frame.rain);
+
+    // Delicate shoreline aquatic shimmer where shallow water meets terrain.
+    if (has_depth && eff_shore_foam()) {
+        let edge = 1.0 - smoothstep(0.0, 0.55, column);
+        let foam_noise = textureSampleLevel(
+            noise,
+            noise_sampler,
+            (input.position.xz + frame.camera_position.xz) * 0.18 + vec2<f32>(frame.time * 0.03),
+            0.0,
+        ).b;
+        let foam = edge * smoothstep(0.28, 0.75, foam_noise) * (0.35 + 0.65 * day_val);
+        rgb += vec3<f32>(0.55, 0.82, 0.88) * foam * 0.34;
+    }
+
+    if (w_mode >= 4u && night_val > 0.0) {
+        let moon_dot = saturate(dot(reflected_ray, frame.moon_direction));
+        let path = fourth(saturate(1.0 - 75.0 * (1.0 - moon_dot)));
+        rgb += vec3<f32>(0.36, 0.48, 0.72) * path * (0.4 + ripple) * sky *
                night_val * moon_val * (1.0 - frame.rain);
     }
     return rgb;
@@ -189,41 +206,37 @@ fn rainfall(input: MaterialInput, rgb: vec3<f32>, sky: f32, ray_y: f32) -> vec3<
     if (frame.rain <= 0.0 || frame.precipitation != 1u || input.normal.y < 0.8) {
         return rgb;
     }
-    let edge = fourth(saturate(1.0 + ray_y));
+    let fres = fresnel_schlick(saturate(-ray_y), 0.05);
     let wet = sky * sky * frame.rain;
-    return mix(rgb, rgb * 0.75 + frame.sky_color * (0.11 + 0.40 * edge), wet);
+    return mix(rgb, rgb * 0.72 + frame.sky_color * (0.10 + 0.52 * fres), wet);
 }
 
-// Project two crossing bands of refracted light onto the bed while submerged.
+// Smooth crossing bands of refracted sunlight on submerged blocks.
 fn caustics(p: vec3<f32>) -> f32 {
-    let a = sin(dot(p, vec3<f32>(2.2, 0.84, 1.45)) + 1.37 * frame.time);
-    let b = cos(dot(p, vec3<f32>(-1.6, 0.65, 2.37)) - 0.84 * frame.time + a);
-    let line = 1.0 - smoothstep(0.0, 0.33, abs(a + b));
+    let a = sin(dot(p, vec3<f32>(2.1, 0.78, 1.38)) + 1.35 * frame.time);
+    let b = cos(dot(p, vec3<f32>(-1.55, 0.62, 2.25)) - 0.88 * frame.time + a);
+    let line = 1.0 - smoothstep(0.0, 0.32, abs(a + b));
     return line * line;
 }
 
-// The other dimensions get colour grading only. The sky stage draws the
-// Overworld's dome alone (there is no pack sky for the Nether or the End),
-// and the shadow camera follows the sun and moon, so neither place can be
-// relit or shadowed from a pack; what a pack can do is grade the colour
-// vanilla lit. Potato leaves every dimension exactly as vanilla draws it.
 fn dimension_grade(input: MaterialInput, original: vec3<f32>) -> vec3<f32> {
-    if (quality == POTATO) {
+    if (eff_lighting() <= 1u) {
         return original;
     }
     if (frame.dimension == -1) {
         let lamp = input.light.x * input.light.x;
-        var rgb = original * vec3<f32>(1.07, 0.93, 0.85);
-        rgb *= vec3<f32>(1.0) + lamp * vec3<f32>(0.10, 0.02, -0.04) * light_strength;
-        rgb += original * input.emission * vec3<f32>(0.30, 0.10, 0.0) * light_strength;
+        var rgb = original * vec3<f32>(1.08, 0.92, 0.82);
+        rgb *= vec3<f32>(1.0) + lamp * vec3<f32>(0.14, 0.03, -0.04) * light_strength;
+        rgb += original * input.emission * vec3<f32>(1.35, 0.55, 0.12) * light_strength;
         return rgb;
     }
     if (frame.dimension == 1) {
-        let lum = dot(original, vec3<f32>(0.2126, 0.7152, 0.0722));
-        var rgb = mix(vec3<f32>(lum), original, 0.90) * vec3<f32>(0.94, 0.92, 1.10);
+        let lum = luminance(original);
+        var rgb = mix(vec3<f32>(lum), original, 0.92) * vec3<f32>(0.93, 0.91, 1.12);
+        rgb += original * input.emission * vec3<f32>(0.85, 0.55, 1.25) * light_strength;
         if (frame.end_flash > 0.0) {
             let facing = saturate(dot(input.normal, frame.end_flash_direction));
-            rgb += vec3<f32>(0.30, 0.22, 0.48) * frame.end_flash * (0.25 + 0.75 * facing) * 0.12;
+            rgb += vec3<f32>(0.34, 0.24, 0.54) * frame.end_flash * (0.25 + 0.75 * facing) * 0.14;
         }
         return rgb;
     }
@@ -237,110 +250,140 @@ fn dimension_grade(input: MaterialInput, original: vec3<f32>) -> vec3<f32> {
 
 fn material(input: MaterialInput) -> Surface {
     let original = input.albedo.rgb * input.lit_tint;
-    if (quality == POTATO && !cast_shadows) {
+    let l_mode = eff_lighting();
+    let w_mode = eff_water();
+    let m_mode = eff_mist();
+    let cs_mode = eff_cloud_shadows();
+
+    if (l_mode <= 1u && w_mode <= 1u && !cast_shadows && cs_mode <= 1u && m_mode <= 1u) {
         return Surface(vec4<f32>(original, input.albedo.a));
     }
     if (frame.dimension != 0) {
         return Surface(vec4<f32>(dimension_grade(input, original), input.albedo.a));
     }
+
     let sky = input.light.y * input.light.y;
     let day_val = day();
     let night_val = 1.0 - day_val;
     let moon_val = moonlight();
-    let daylight = day_val * sky * (1.0 - frame.rain * 0.74);
+    let daylight = day_val * sky * (1.0 - frame.rain * 0.72);
     let sun = copper();
-    let lamp = input.light.x * input.light.x * (1.0 - daylight);
-    let is_water = quality >= LOW && water_strength > 0.0 && input.fluid == 1u && frame.eye_in == 0u;
+    let lamp = input.light.x * input.light.x * (1.0 - daylight * 0.88);
+    let is_water = w_mode >= 2u && water_strength > 0.0 && input.fluid == 1u && frame.eye_in == 0u;
+
     var dist = 0.0;
     var ray = vec3<f32>(0.0);
-    if (quality >= HIGH || cast_shadows || is_water) {
+    if (w_mode >= 4u || cast_shadows || is_water || m_mode >= 2u || eff_foliage_subsurface() || eff_rain_sheen()) {
         let len_sq = max(dot(input.position, input.position), 1e-8);
         let inv_dist = inverseSqrt(len_sq);
         dist = len_sq * inv_dist;
         ray = input.position * inv_dist;
     }
+
     var rgb = original;
-    if (quality >= LOW) {
-        var shift = vec3<f32>(-0.21, -0.06, 0.24) + daylight * vec3<f32>(0.50, 0.21, -0.32)
-                  + sky * sun * vec3<f32>(0.57, -0.09, -0.33) + lamp * vec3<f32>(0.60, 0.10, -0.44);
-        if (quality == LOW) {
-            shift *= 0.63;
+    if (l_mode >= 2u) {
+        // Hemisphere sky bounce: upward faces pick up gentle sky blue; undersides deepen cool.
+        let hemi = input.normal.y * 0.5 + 0.5;
+        var shift = mix(vec3<f32>(-0.24, -0.09, 0.22), vec3<f32>(-0.14, -0.02, 0.24), hemi)
+                  + daylight * vec3<f32>(0.54, 0.24, -0.28)
+                  + sky * sun * vec3<f32>(0.64, -0.06, -0.34);
+        if (l_mode == 2u) {
+            shift *= 0.65;
         }
-        // Faces turned to the sun warm up (a whisper of it from Medium, full
-        // strength from High). At night a cool moonlit fill on sky-lit faces
-        // takes over, so ground under the moon never goes flat.
         let sunlit = saturate(dot(input.normal, frame.sun_direction));
         var sun_weight = 0.0;
-        if (quality >= MEDIUM) {
-            sun_weight = 0.55;
+        if (l_mode >= 3u) {
+            sun_weight = 0.60;
         }
-        if (quality >= HIGH) {
+        if (l_mode >= 4u) {
             sun_weight = 1.0;
-            shift += lamp * vec3<f32>(0.18, 0.045, 0.0);
         }
-        shift += (sunlit - 0.40) * vec3<f32>(0.36, 0.25, 0.08) * daylight * sun_weight;
-        // Twilight split tone, riding the same weight: while the sun is low,
-        // faces turned away from it cool toward blue as the lit ones warm.
-        shift += sun * sky * (0.40 - sunlit) * vec3<f32>(-0.11, -0.015, 0.17) * daylight * sun_weight;
-        // The night fill follows the moon: strong under a full moon, a
-        // whisper at new moon, when the dark should stay dark.
-        shift += night_val * sky * moon_val * vec3<f32>(-0.05, 0.01, 0.13);
+        shift += (sunlit - 0.40) * vec3<f32>(0.40, 0.28, 0.09) * daylight * sun_weight;
+        // Dawn/dusk warm-vs-cool split tone.
+        shift += sun * sky * (0.40 - sunlit) * vec3<f32>(-0.12, -0.015, 0.19) * daylight * sun_weight;
+        // Phase-scaled cool moonlight fill.
+        shift += night_val * sky * moon_val * vec3<f32>(-0.04, 0.02, 0.16);
+
+        // Coloured block lighting (warm amber, fiery lava, spectral cyan, amethyst, redstone).
+        if (eff_colored_lights() && input.light.x > 0.01) {
+            let blc = block_light_color(input.position);
+            let tint = mix(vec3<f32>(1.0, 0.68, 0.32), blc.rgb, saturate(blc.a * 1.45));
+            shift += lamp * (tint * 1.25 - vec3<f32>(0.42)) * 0.92;
+        } else {
+            shift += lamp * vec3<f32>(0.62, 0.14, -0.40);
+        }
+
         rgb *= max(vec3<f32>(0.0), vec3<f32>(1.0) + shift * light_strength);
-        // Highlight protection in full sun so sand, snow and quartz keep
-        // their grain at midday instead of blowing out.
+
+        // Emissive surface lift so lanterns, lava, glowstone, and froglights bloom cleanly.
+        if (input.emission > 0.0) {
+            rgb += original * input.emission * vec3<f32>(1.25, 1.15, 1.05) * light_strength;
+        }
+
+        // Warm backlit subsurface glow through leaves and plants facing the sun.
+        if (eff_foliage_subsurface() && (input.material == 20u || input.material == 21u) && daylight > 0.0) {
+            let back = fourth(saturate(dot(ray, frame.sun_direction)));
+            let sss_col = mix(vec3<f32>(0.45, 0.85, 0.25), vec3<f32>(1.0, 0.62, 0.22), sun);
+            rgb += original * sss_col * back * daylight * 0.62;
+        }
+
+        // Noon highlight protection so sand, snow, and quartz retain crisp texture detail.
         let albedo_peak = max(input.albedo.r, max(input.albedo.g, input.albedo.b));
-        let bright = smoothstep(0.48, 0.68, albedo_peak) * daylight;
+        let bright = smoothstep(0.50, 0.72, albedo_peak) * daylight;
         if (bright > 0.0) {
-            let lum = dot(rgb, vec3<f32>(0.2126, 0.7152, 0.0722));
-            let over = max(lum - 0.78, 0.0);
-            rgb *= 1.0 - bright * 0.85 * (over / (1.0 + over * 3.0));
+            let lum = luminance(rgb);
+            let over = max(lum - 0.82, 0.0);
+            rgb *= 1.0 - bright * 0.72 * (over / (1.0 + over * 2.5));
         }
     }
 
     if (is_water) {
-        if (quality == LOW || input.normal.y <= 0.65) {
-            // Steep/flowing water faces match flat water's teal tint seamlessly.
-            rgb = mix(rgb, rgb * vec3<f32>(0.86, 1.31, 0.95), water_strength);
+        if (w_mode == 2u || input.normal.y <= 0.65) {
+            rgb = mix(rgb, rgb * vec3<f32>(0.82, 1.32, 1.08), water_strength);
         } else {
             rgb = mix(
                 rgb,
-                surface_water(input, rgb, sky, daylight, sun, day_val, night_val, moon_val, dist, ray),
+                surface_water(input, rgb, sky, daylight, sun, day_val, night_val, moon_val, dist, ray, w_mode),
                 water_strength,
             );
         }
     }
 
-    if (quality >= HIGH && input.fluid == 0u && !input.translucent) {
-        if (frame.eye_in == 0u) {
+    if (input.fluid == 0u && !input.translucent) {
+        if (frame.eye_in == 0u && eff_rain_sheen()) {
             rgb = rainfall(input, rgb, sky, ray.y);
-        } else if (quality >= EXTRA_HIGH && frame.eye_in == 1u && daylight > 0.0) {
+        } else if (frame.eye_in == 1u && eff_caustics() && daylight > 0.0) {
             let caustic = caustics(frame.camera_position + input.position);
-            rgb += original * vec3<f32>(0.72, 2.25, 1.90) * caustic * daylight;
+            rgb += original * vec3<f32>(0.78, 2.35, 2.05) * caustic * daylight;
         }
     }
-    if (quality >= EXTRA_HIGH && daylight > 0.06 && frame.sun_direction.y > 0.12) {
+
+    if (cs_mode >= 2u && daylight > 0.05 && frame.sun_direction.y > 0.10) {
         let world = input.position + frame.camera_position;
         let offset = max(0.0, 192.0 - world.y) / frame.sun_direction.y;
-        // One bilinear texture fetch replaces per-fragment hash/noise2 ALU.
-        let density = noise_rgba(wind_at(world.xz + frame.sun_direction.xz * offset)).r;
-        var opacity = smoothstep(0.46, 0.82, density) * smoothstep(0.12, 0.32, frame.sun_direction.y);
-        if (quality == EXTRA_HIGH) {
-            opacity *= 0.62;
+        let density = cloud_shadow_density(world.xz + frame.sun_direction.xz * offset);
+        var opacity = density * smoothstep(0.10, 0.30, frame.sun_direction.y);
+        if (cs_mode == 2u) {
+            opacity *= 0.60;
         }
-        rgb *= vec3<f32>(1.0) - vec3<f32>(0.30, 0.24, 0.13) * opacity * daylight;
+        rgb *= vec3<f32>(1.0) - vec3<f32>(0.28, 0.22, 0.12) * opacity * daylight;
     }
+
     if (cast_shadows) {
         rgb *= vec3<f32>(1.0) - shadow_shade(input, dist) * sky * (1.0 - lamp);
     }
-    if (quality >= HIGH && frame.eye_in == 0u) {
-        var mist_weight = 0.5;
-        if (quality >= EXTRA_HIGH) {
+
+    if (m_mode >= 2u && frame.eye_in == 0u) {
+        var mist_weight = 0.55;
+        if (m_mode >= 3u) {
             mist_weight = 1.0;
         }
-        let far = smoothstep(16.0, 112.0, dist);
-        var mist = mix(frame.fog_color, frame.sky_color, 0.38);
-        mist = mix(mist, vec3<f32>(0.85, 0.33, 0.15), sun * 0.55);
-        rgb = mix(rgb, mist, far * sky * (0.057 + 0.065 * sun) * day_val * mist_weight);
+        let far = smoothstep(18.0, 118.0, dist);
+        let inscatter = fourth(saturate(dot(ray, frame.sun_direction)));
+        var mist = mix(frame.fog_color, frame.sky_color, 0.42);
+        mist = mix(mist, vec3<f32>(0.98, 0.44, 0.18), (sun * 0.55 + inscatter * 0.45 * sun));
+        rgb = mix(rgb, mist, far * sky * (0.06 + 0.095 * sun) * (0.35 + 0.65 * day_val) * mist_weight);
     }
-    return Surface(vec4<f32>(rgb, input.albedo.a));
+
+    return Surface(vec4<f32>(max(rgb, vec3<f32>(0.0)), input.albedo.a));
 }
