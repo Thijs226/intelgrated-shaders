@@ -1,7 +1,7 @@
 schema = 1
 id = "intelgrated_shaders"
 name = "Intelgrated Shaders"
-version = "2.0.0"
+version = "2.0.1"
 api = "0.2"
 description = "Cinematic yet fast Horizon shader pack for Intel integrated graphics: crisp native-res volumetric clouds, bloom, filmic tonemap, coloured block lights, Beer-Lambert depth water, swaying foliage, and fully customizable presets."
 authors = ["Thijs226"]

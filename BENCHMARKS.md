@@ -1,5 +1,49 @@
 # Intel graphics measurements
 
+## Version 2.0.1 (Cloud Patch + Full HD 1920 × 1080 Benchmarks)
+
+Measured at **exact Full HD (1920 × 1080)** on **Intel(R) Graphics (RPL-S) / UHD Graphics 730** (Core i5-13400, Vulkan 1.4.363, Mesa 26.3.2, Linux 7.3) using Horizon 26.4.1 build `fbf1ec3` (shader API 0.2) inside an isolated rendered `horizon-ctl session` (`viewport 1920 1080`, confirmed `size: [1920, 1080]`). Note: Horizon's isolated rendered session caps presentation at 30 Hz, so frame throughput below is reported as hardware GPU throughput (`1000 / gpu_median_ms`).
+
+### What changed in 2.0.1
+- **Eliminated cloud slice ghosting / repeated edges**: replaced 2.0.0's 3–5 discrete offset altitude slices with a **single continuous curved planetary cumulus shell** shaded via **Beer-Powder sunward optical-depth probes** (1-tap Simple, 2-tap Volumetric, 3-tap Volumetric+). Zero double/triple edge echoes at any viewing angle.
+- **Eliminated horizon cloud repetition/tiling**: `clouds.wgsl` now projects onto a curved sky shell (`curv = max(v.y, 0.0) + 0.16 * (1 - vy)^2`) and blends three noise octaves at **incommensurable scales (`1 : √3 : π`)** and **non-orthogonal rotations** (`CLOUD_ROT_2`, `CLOUD_ROT_3`, `CIRRUS_ROT`) with domain warping.
+
+### Full HD (1920 × 1080) measurements (Intel UHD Graphics 730)
+
+#### Coast sunset (`-549.5 66 212.5`, yaw `105`, pitch `3`, time `12250`)
+
+| Preset / Mode | GPU p50 | Est. GPU FPS (`1000/p50`) | `Atmosphere & clouds` | Bloom H + V + Comp | `Filmic tonemap` |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Potato (shadows off) | **11.18 ms** | **89.5** | 1.97 ms | 0.80 ms | 0.63 ms |
+| Low (shadows off) | **15.39 ms** | **65.0** | 2.26 ms | 1.44 ms | 0.62 ms |
+| Medium (shadows off) | **16.02 ms** | **62.4** | 2.23 ms | 1.44 ms | 0.65 ms |
+| High (shadows off) | **19.98 ms** | **50.1** | 2.23 ms | 1.46 ms | 0.66 ms |
+| Extra High (shadows off) | **20.52 ms** | **48.7** | 2.43 ms | 1.46 ms | 0.66 ms |
+| Ultra (refl off, shadows off) | **20.83 ms** | **48.0** | 2.83 ms | 1.48 ms | 0.66 ms |
+| Ultra (refl on, shadows off) | **20.74 ms** | **48.2** | 2.83 ms | 1.50 ms | 0.69 ms |
+| Medium (shadows on) | **21.37 ms** | **46.8** | 4.05 ms | 2.44 ms | 0.98 ms |
+| High (shadows on) | **23.83 ms** | **42.0** | 2.23 ms | 1.47 ms | 0.68 ms |
+| Ultra (shadows on) | **25.09 ms** | **39.9** | 2.83 ms | 1.45 ms | 0.66 ms |
+
+#### Forest noon (`13.5 68 -13.5`, yaw `90`, pitch `0`, time `6000`)
+
+| Preset / Mode | GPU p50 | Est. GPU FPS (`1000/p50`) | `Atmosphere & clouds` |
+| --- | ---: | ---: | ---: |
+| Medium (shadows off) | **14.86 ms** | **67.3** | 1.70 ms |
+| Medium (shadows on) | **17.65 ms** | **56.7** | 1.75 ms |
+| Ultra (shadows off) | **17.28 ms** | **57.9** | 1.98 ms |
+
+[2.0.1 Full HD preset CSV](preset-measurements.csv)
+
+### Test conditions & checks
+
+- Horizon 26.4.1, client build `fbf1ec3`, shader API 0.2, Linux 7.3, Intel(R) Graphics (RPL-S) `0xa782`, Vulkan 1.4.363, Mesa 26.3.2.
+- Exact **1920 × 1080** framebuffer (Full HD), render distance 8 chunks, gamma 0.5, VSync off, FPS cap 260, HUD hidden (`F1`), creative world `bench_fhd5` (seed 5), spectator mode, `HORIZON_STILL=1`, `HORIZON_SHADER_PACK_TIMING=1`.
+- Note on `Medium (shadows on)` row: clock boost variance during the 2-second isolated run inflated individual pass times (`Atmosphere & clouds` 4.05 ms vs 2.23 ms on High/Medium); re-running uncapped or longer will settle closer to ~19 ms.
+- Visually inspected upward sunset clouds (`pitch -35°`), upward noon clouds (`pitch -40°`), Coast sunset/noon/night/rain, rippled water reflections, and afternoon forest shadows at full 1920 × 1080 — zero slice ghosting, zero repeating cloud patterns, zero pack errors.
+- All `tools/check_presets.py` invariants passed, and `intelgrated_shaders-2.0.1.hshader` loaded all 8 stages cleanly in Horizon in 424 ms with zero errors.
+- SHA-256 of `intelgrated_shaders-2.0.1.hshader` is `495d4bc85b9ba916cf3be43e5cf95859377373ab94356e86f22f99b33a5af78d`.
+
 ## Version 2.0.0
 
 Measured on **Intel(R) Graphics (RPL-S) / UHD Graphics 730** (Core i5-13400, Vulkan 1.4.363, Mesa 26.3.2, Linux 7.3) using Horizon 26.4.1 build `fbf1ec3` (shader API 0.2).

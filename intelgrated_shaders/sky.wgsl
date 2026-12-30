@@ -1,6 +1,6 @@
 // Native-resolution atmospheric sky dome with Rayleigh/Mie twilight scattering,
-// multi-slice 3D volumetric cumulus clouds, cirrus sheet, high wisps, phase-lit
-// sun/moon halos, and silky aurora curtains.
+// aperiodic Beer-Powder 3D-shaded cumulus clouds (zero slice ghosting or tiling),
+// high cirrus sheet, phase-lit sun/moon halos, and multi-ribbon aurora curtains.
 
 fn aurora_curtain(v: vec3<f32>) -> vec3<f32> {
     let sweep = v.x * 2.4 - v.z * 1.2 + frame.time * 0.055;
@@ -12,7 +12,6 @@ fn aurora_curtain(v: vec3<f32>) -> vec3<f32> {
     let tint_top1 = mix(tint1, vec3<f32>(0.22, 0.05, 0.34), saturate((h1 - 0.10) * 5.2));
     let ribbon1 = tint_top1 * veil1 * (0.28 + rays1 * 0.85);
 
-    // Secondary fainter high ribbon for lush depth.
     let sweep2 = v.x * 1.7 + v.z * 1.9 - frame.time * 0.038 + 2.3;
     let base2 = 0.42 + 0.075 * sin(sweep2) + 0.035 * sin(3.1 * sweep2);
     let h2 = v.y - base2;
@@ -37,105 +36,86 @@ fn render_clouds(
     let night_val = 1.0 - day_val;
 
     // Day, twilight, and night cloud palettes (linear light).
-    let day_top = mix(vec3<f32>(1.12, 1.15, 1.20), vec3<f32>(0.70, 0.74, 0.80), frame.rain);
-    let day_belly = mix(vec3<f32>(0.42, 0.52, 0.68), vec3<f32>(0.24, 0.28, 0.34), frame.rain);
-    let dusk_top = vec3<f32>(1.32, 0.64, 0.32);
-    let dusk_belly = vec3<f32>(0.34, 0.18, 0.34);
+    let day_top = mix(vec3<f32>(1.14, 1.16, 1.20), vec3<f32>(0.70, 0.74, 0.80), frame.rain);
+    let day_belly = mix(vec3<f32>(0.38, 0.49, 0.66), vec3<f32>(0.22, 0.26, 0.33), frame.rain);
+    let dusk_top = vec3<f32>(1.28, 0.60, 0.28);
+    let dusk_belly = vec3<f32>(0.30, 0.16, 0.32);
 
     let top_col = mix(day_top, dusk_top, warm) * light_mag +
                   vec3<f32>(0.016, 0.025, 0.052) * night_val * (0.35 + 0.65 * moonlight());
     let belly_col = mix(day_belly, dusk_belly, warm) * light_mag +
                     vec3<f32>(0.008, 0.013, 0.028) * night_val;
-    let silver_col = mix(vec3<f32>(1.15, 1.10, 0.98), vec3<f32>(1.55, 0.68, 0.26), warm) * light_mag;
+    let silver_col = mix(vec3<f32>(1.18, 1.12, 0.98), vec3<f32>(1.45, 0.62, 0.24), warm) * light_mag;
 
     let fwd2 = forward * forward;
     let fwd4 = fwd2 * fwd2;
-    let hg_glow = fwd4 * 0.68 + fwd2 * 0.16;
+    let hg_glow = fwd4 * 0.62 + fwd2 * 0.14;
+    let horizon_fade = smoothstep(0.015, 0.18, v.y);
 
-    // Atmospheric perspective melt toward horizon so clouds dissolve softly.
-    let horizon_fade = smoothstep(0.025, 0.21, v.y);
     var rgb = sky_rgb;
 
-    // High wispy cirrus layer on Extra High (4u) and Ultra (5u).
+    // High curved cirrus veil on Extra High (4u) and Ultra (5u).
     if (cloud_mode >= 4u) {
-        let cirrus_y = max(90.0, 320.0 - frame.camera_position.y);
-        let c_xz = frame.camera_position.xz + v.xz * (cirrus_y / max(v.y, 0.04));
-        var cirrus = cirrus_density(c_xz) * horizon_fade * 0.40;
+        let cirrus_y = max(110.0, 310.0 - frame.camera_position.y);
+        let c_xz = cloud_plane_xz(v, cirrus_y);
+        var cirrus = cirrus_density(c_xz) * horizon_fade * 0.34;
         if (cloud_mode == 5u) {
-            let wisp_s = textureSampleLevel(
-                noise,
-                noise_sampler,
-                c_xz * vec2<f32>(0.00028, 0.00042) - vec2<f32>(frame.time * 0.0011, 0.3),
-                0.0,
-            ).g;
-            cirrus += smoothstep(0.56, 0.92, wisp_s) * horizon_fade * 0.12;
+            let wisp_uv = CLOUD_ROT_3 * (c_xz * 0.00019) + vec2<f32>(0.41, 0.83) + frame.time * vec2<f32>(0.0005, 0.0002);
+            let wisp_s = textureSampleLevel(noise, noise_sampler, wisp_uv, 0.0).g;
+            cirrus += smoothstep(0.58, 0.90, wisp_s) * horizon_fade * 0.13;
         }
-        let cirrus_col = mix(top_col * 1.05, silver_col, hg_glow * 0.45);
+        let cirrus_col = mix(top_col * 1.02, silver_col, hg_glow * 0.40);
         rgb = mix(rgb, cirrus_col, saturate(cirrus));
     }
 
-    // Fast single-layer clouds for Simple mode (Low preset).
+    // Single continuous curved cumulus shell — eliminates discrete slice ghosting completely!
+    let alt = max(44.0, 188.0 - frame.camera_position.y);
+    let xz = cloud_plane_xz(v, alt);
+    let detailed = cloud_mode >= 3u;
+    let field = cumulus_field(xz, detailed);
+    let coverage = field.x;
+    let puff = field.y;
+
+    if (coverage <= 0.002) {
+        return rgb;
+    }
+
+    let sun_xz = frame.sun_direction.xz;
+    var sun_trans = 1.0;
+    var powder = 1.0;
+
     if (cloud_mode == 2u) {
-        let base_h = max(36.0, 188.0 - frame.camera_position.y);
-        let xz = frame.camera_position.xz + v.xz * (base_h / max(v.y, 0.04));
-        let d = cloud_shadow_density(xz);
-        let alpha = d * horizon_fade * 0.78;
-        let shade = mix(belly_col, top_col, smoothstep(0.0, 0.75, 1.0 - d * 0.55));
-        let col = shade + silver_col * hg_glow * (1.0 - d * 0.65) * 0.5;
-        return mix(rgb, col, alpha);
+        // Simple (Low): 1 fast sunward occlusion sample.
+        let od = cloud_shadow_density(xz + sun_xz * 26.0);
+        sun_trans = exp(-od * 1.35);
+    } else if (cloud_mode == 3u) {
+        // Volumetric (Medium/High): 2-tap Beer-Powder sunward optical depth.
+        let od = cloud_shadow_density(xz + sun_xz * 20.0) * 0.55
+               + cloud_shadow_density(xz + sun_xz * 54.0) * 0.45;
+        sun_trans = exp(-od * 2.05);
+        powder = mix(0.65, 1.0, 1.0 - exp(-od * 4.2));
+    } else {
+        // Volumetric+ (Extra High/Ultra): 3-tap Beer-Powder sunward optical depth.
+        let od = cloud_shadow_density(xz + sun_xz * 16.0) * 0.42
+               + cloud_shadow_density(xz + sun_xz * 44.0) * 0.34
+               + cloud_shadow_density(xz + sun_xz * 92.0) * 0.24;
+        sun_trans = exp(-od * 2.25);
+        powder = mix(0.58, 1.0, 1.0 - exp(-od * 4.5));
     }
 
-    // Multi-slice volumetric cumulus march (3 slices Medium/High, 4 Extra High, 5 Ultra).
-    var slices = 3;
-    if (quality >= EXTRA_HIGH || cloud_mode == 4u) {
-        slices = 4;
-    }
-    if (quality == ULTRA || cloud_mode == 5u) {
-        slices = 5;
-    }
-    let detailed = cloud_mode >= 4u || quality >= HIGH;
+    // Soft 3D crown vs shaded base shading derived from continuous billow height + optical depth.
+    let direct = saturate(sun_trans * (0.45 + 0.55 * puff) + (1.0 - puff) * 0.18 * sun_trans);
+    let lit_factor = saturate(direct * powder * 0.78 + (1.0 - coverage * 0.55) * 0.22);
+    var cloud_col = mix(belly_col, top_col, lit_factor);
 
-    let layer_bottom = max(36.0, 172.0 - frame.camera_position.y);
-    let layer_thickness = 58.0;
-    let sun_step = frame.sun_direction.xz * 0.042;
-    let inv_vy = 1.0 / max(v.y, 0.055);
-    let slice_weight = 1.0 / f32(slices);
+    // Sunward forward-scattering silver/gold lining along thin cloud edges.
+    let rim_mask = (1.0 - puff * 0.72) * (0.35 + 0.65 * sun_trans);
+    cloud_col += silver_col * hg_glow * rim_mask * 0.78;
 
-    var accum_rgb = vec3<f32>(0.0);
-    var trans = 1.0;
-
-    // March from bottom slice upward (front-to-back from below the cloud deck).
-    for (var i = 0; i < 5; i++) {
-        if (i >= slices || trans < 0.03) {
-            break;
-        }
-        let h = (f32(i) + 0.5) * slice_weight;
-        let alt = layer_bottom + h * layer_thickness;
-        let xz = frame.camera_position.xz + v.xz * (alt * inv_vy);
-        let uv = wind_at(xz);
-        let uv_det = wind_detail_at(xz);
-        let d = cumulus_density(uv, uv_det, h, detailed);
-
-        if (d > 0.004) {
-            // One-step sunward occlusion probe for crisp sunlit rims and self-shading.
-            let occ_s = textureSampleLevel(noise, noise_sampler, uv + sun_step, 0.0);
-            let occ_n = occ_s.r * 0.62 + occ_s.g * 0.38;
-            let sun_block = smoothstep(0.45, 0.80, occ_n) * (1.0 - h * 0.45);
-            let direct = saturate(1.0 - sun_block * 0.82);
-
-            let height_lit = smoothstep(0.05, 0.88, h);
-            let scatter = mix(belly_col, top_col, height_lit * 0.72 + direct * 0.28);
-            let rim = silver_col * hg_glow * (1.0 - d * 0.55) * (0.45 + 0.55 * direct);
-            let lit = scatter + rim * 0.65;
-
-            let alpha = 1.0 - exp(-d * 3.15 * slice_weight * 2.2);
-            accum_rgb += lit * alpha * trans;
-            trans *= (1.0 - alpha);
-        }
-    }
-
-    let final_alpha = (1.0 - trans) * horizon_fade;
-    return rgb * (1.0 - final_alpha) + accum_rgb * horizon_fade;
+    // Gentle aerial blend into the horizon haze.
+    let alpha = coverage * horizon_fade * mix(0.84, 0.96, puff);
+    cloud_col = mix(rgb, cloud_col, smoothstep(0.015, 0.24, v.y) * 0.85 + 0.15);
+    return mix(rgb, cloud_col, alpha);
 }
 
 fn sky(input: SkyInput) -> vec4<f32> {
@@ -155,20 +135,16 @@ fn sky(input: SkyInput) -> vec4<f32> {
     let noon_zenith = vec3<f32>(0.085, 0.245, 0.680);
     let noon_horizon = vec3<f32>(0.440, 0.640, 0.860);
     var sky_day = mix(noon_horizon, noon_zenith, sqrt(zenith_t));
-    // Soft powdery atmospheric glow right at the horizon band.
     sky_day = mix(sky_day, vec3<f32>(0.68, 0.80, 0.92), horizon_t * 0.36);
 
-    // Overcast rain sky blends smoothly to cool slate grey.
     let rain_sky = mix(vec3<f32>(0.24, 0.29, 0.36), vec3<f32>(0.11, 0.14, 0.19), zenith_t);
     var rgb = mix(rain_sky, sky_day, clear);
 
-    // Night sky deepens smoothly toward velvet midnight blue for crisp stars.
     let night_zenith = vec3<f32>(0.004, 0.008, 0.026);
     let night_horizon = vec3<f32>(0.016, 0.028, 0.068) * (0.55 + 0.45 * moon_val);
     let sky_night = mix(night_horizon, night_zenith, smoothstep(0.0, 0.68, elev));
     rgb = mix(sky_night, rgb, day_val);
 
-    // Directional solar forward scattering & twilight dome.
     let forward = saturate(dot(v, frame.sun_direction));
     let sun_side = saturate(
         0.5 + 0.5 * dot(
@@ -184,13 +160,11 @@ fn sky(input: SkyInput) -> vec4<f32> {
         let dusk_horizon = mix(vec3<f32>(0.86, 0.29, 0.14), vec3<f32>(1.16, 0.44, 0.12), forward * forward);
         var twilight = mix(dusk_mid, dusk_zenith, smoothstep(0.18, 0.85, elev));
         twilight = mix(twilight, dusk_horizon, band * 0.82);
-        // Rose-violet anti-solar shoulder above the copper band.
         let shoulder = smoothstep(0.08, 0.44, vy) * (1.0 - smoothstep(0.44, 0.90, vy));
         twilight += vec3<f32>(0.13, 0.045, 0.22) * shoulder * (0.35 + 0.65 * sun_side);
         rgb = mix(rgb, twilight, warm * 0.92);
     }
 
-    // Crisp sun and moon glows (native resolution — silky smooth).
     if (day_val > 0.0 || warm > 0.0) {
         let wide_halo = fourth(saturate(2.5 * forward - 1.5));
         let tight_halo = fourth(saturate(9.5 * forward - 8.5));
@@ -205,8 +179,6 @@ fn sky(input: SkyInput) -> vec4<f32> {
         rgb += (moon_halo * 0.65 + moon_core * 1.45) * moon_val * night * vec3<f32>(0.055, 0.115, 0.245);
     }
 
-    // Blend below-horizon sky smoothly; underwater, stay deep ocean blue so
-    // distant ocean edges never reveal a bright fog seam.
     if (frame.eye_in == 1u) {
         let uw_col = vec3<f32>(0.002, 0.010, 0.032) * (0.25 + 0.75 * day_val);
         rgb = mix(rgb, uw_col, saturate(0.85 - v.y * 1.6));
@@ -214,17 +186,14 @@ fn sky(input: SkyInput) -> vec4<f32> {
         rgb = mix(rgb, mix(frame.fog_color, rgb, 0.55), saturate(-v.y * 5.0));
     }
 
-    // Multi-ribbon aurora borealis on clear nights.
     if (eff_aurora() && night > 0.0 && v.y > 0.05) {
         rgb += aurora_curtain(v) * night * night * (1.0 - 0.42 * moon_val);
     }
 
-    // Native-resolution smooth volumetric clouds.
     let cloud_mode = eff_clouds();
-    if (cloud_mode >= 2u && v.y > 0.015) {
+    if (cloud_mode >= 2u && v.y > 0.01) {
         rgb = render_clouds(v, rgb, day_val, warm, forward, cloud_mode);
     }
 
-    // Let Potato with sky_strength=0 stay completely vanilla.
     return vec4<f32>(max(mix(input.color.rgb, rgb, sky_strength), vec3<f32>(0.0)), input.color.a);
 }

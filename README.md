@@ -10,7 +10,7 @@ The name blends *Intel* and *integrated*. This is an independent community proje
 
 ## Install or update
 
-1. Download `intelgrated_shaders-2.0.0.hshader`. Leave the file compressed.
+1. Download `intelgrated_shaders-2.0.1.hshader`. Leave the file compressed.
 2. In Horizon, open **Options → Video Settings → Shaders → Shader Packs → Open Pack Folder**.
 3. Put the file in that folder. When updating, move the older Intelgrated file out of the folder so that only one copy remains.
 4. Select **Intelgrated Shaders**. Under its settings, open **General → Preset**, choose a quality level and select **Apply** or **Done**.
@@ -34,9 +34,10 @@ Every visual option under the four sub-pages (**Sky & Clouds**, **Water & Reflec
 
 **Sun and moon shadows** and **Water reflections** are separate master switches, both off by default for maximum FPS. **Water reflections** renders a half-resolution planar mirror of the shore, trees, and roofs with wave-slope ripple distortion on High+. **Sun path tilt** defaults to 22° and can be set from 0° to 40°.
 
-### Highlights in 2.0.0
+### Highlights in 2.0.1
 
-- **Zero-pixelation volumetric clouds** at full native sky resolution (`scale = 1.0`), driven by a C2-quintic seamlessly tileable 256 × 256 RGBA8 lookup texture (`noise.png`).
+- **Aperiodic smooth clouds (2.0.1 cloud patch)**: replaced discrete altitude slicing with a single continuous curved planetary shell shaded by Beer-Powder sunward optical-depth probes, combining three noise octaves at incommensurable scales (`1 : √3 : π`) and non-orthogonal rotations so clouds never ghost, echo, or visibly repeat.
+- **Zero-pixelation native-resolution sky** (`scale = 1.0`), driven by a C2-quintic seamlessly tileable 256 × 256 RGBA8 lookup texture (`noise.png`).
 - **Quarter-resolution separable Bloom** & **AgX/ACES-inspired Filmic Tonemap** (compatible with Horizon's engine TAA).
 - **Coloured block lights** for torches, lanterns, campfires, lava, magma, sea lanterns, soul lanterns/torches, amethyst, redstone, froglights, end rods, and beacons.
 - **Matched entity & weather shading** (`entity.wgsl`, `weather.wgsl`) so mobs, held items, rain, and snow blend seamlessly into the scene.
@@ -52,7 +53,7 @@ Every visual option under the four sub-pages (**Sky & Clouds**, **Water & Reflec
 
 ## Performance
 
-Start with **Medium** at 1280 × 720 and 8 chunks. On **Intel UHD Graphics 730** (RPL-S, Vulkan, Mesa 26.3.2, 1280 × 720, 8 chunks), version 2.0.0 runs Coast sunset at **160 FPS on Potato**, **117 FPS on Low**, **107 FPS on Medium**, **86 FPS on High**, **83 FPS on Extra High**, and **80 FPS on Ultra** (with full native-res volumetric clouds, bloom, filmic tonemap, and coloured block lights). Leave **Sun and moon shadows** and **Water reflections** off for the highest frame rate. See [BENCHMARKS.md](BENCHMARKS.md) for full per-pass GPU timings and comparisons.
+Start with **Medium** (or **Low** for extra headroom at 1080p). On **Intel UHD Graphics 730** (RPL-S, Vulkan, Mesa 26.3.2, 8 chunks), version 2.0.1 measured at **Full HD (1920 × 1080)** runs Coast sunset GPU medians of **11.2 ms (~90 FPS)** on Potato, **15.4 ms (~65 FPS)** on Low, **16.0 ms (~62 FPS)** on Medium, **20.0 ms (~50 FPS)** on High, **20.5 ms (~49 FPS)** on Extra High, and **20.8 ms (~48 FPS)** on Ultra (with Forest noon Medium at **14.9 ms / ~67 FPS**). Leave **Sun and moon shadows** and **Water reflections** off for the highest frame rate. See [BENCHMARKS.md](BENCHMARKS.md) for full 1920 × 1080 and 1280 × 720 per-pass GPU timings.
 
 ## Build and check
 
@@ -62,7 +63,7 @@ With [Horizon's shader tools](https://github.com/horizon-rust/horizon/blob/main/
 horizon-shader check intelgrated_shaders
 python3 tools/check_presets.py
 horizon-shader pack intelgrated_shaders
-cargo horizon-mod check intelgrated_shaders-2.0.0.hshader
+cargo horizon-mod check intelgrated_shaders-2.0.1.hshader
 ```
 
 The `intelgrated_shaders` directory contains the complete pack source. The icon, benchmark results and test scripts stay outside the release file.
